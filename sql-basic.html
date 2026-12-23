@@ -5,21 +5,25 @@
 <header><a href="index.html">Jin의 지식창고</a></header>
 <main>
 <h1>SQL 첫걸음: SELECT로 원하는 데이터 꺼내기</h1>
+<p><strong>난이도: 입문</strong> (SQL을 처음 보는 분)</p>
 <p>SQL은 데이터베이스에 "이런 데이터를 보여줘" 하고 요청하는 언어예요. 아래 students 표로 연습해 볼게요.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
 <tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr><tr><td>하늘</td><td>1</td><td>78</td></tr></tbody>
 </table></div>
 <h2>1. SELECT: 보고 싶은 열 고르기</h2>
+<p>열은 표의 세로줄이에요. 식당에서 먹고 싶은 메뉴를 고르듯, 보고 싶은 항목 이름을 <code>SELECT</code> 뒤에 적어요. <code>FROM</code> 뒤에는 어느 표에서 가져올지 적어요.</p>
 <pre><code>SELECT name, score
 FROM students;</code></pre>
 <p>모든 열을 보려면 <code>SELECT *</code>를 써요.</p>
 <h2>2. WHERE: 조건에 맞는 행만 고르기</h2>
+<p>행은 표의 가로줄로, 여기서는 학생 한 명이에요. <code>WHERE</code>는 거름망처럼 조건에 맞는 학생만 남겨요. <code>&gt;= 80</code>은 "80점 이상"이라는 뜻이에요.</p>
 <pre><code>SELECT name, score
 FROM students
 WHERE score &gt;= 80;</code></pre>
 <p>결과에는 민수와 지영이 나와요.</p>
 <h2>3. ORDER BY: 순서 정하기</h2>
+<p>성적순으로 줄을 세우는 것과 같아요. <code>ORDER BY score</code>는 "점수를 기준으로 줄 세워 줘"라는 뜻이에요.</p>
 <pre><code>SELECT name, score
 FROM students
 ORDER BY score DESC;</code></pre>
