@@ -6,10 +6,10 @@
 <main>
 <h1>SQL 첫걸음: SELECT로 원하는 데이터 꺼내기</h1>
 <p>SQL은 데이터베이스에 "이런 데이터를 보여줘" 하고 요청하는 언어예요. 아래 students 표로 연습해 볼게요.</p>
-<pre>name   | grade | score
-민수   |   1   |  85
-지영   |   2   |  92
-하늘   |   1   |  78</pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr><tr><td>하늘</td><td>1</td><td>78</td></tr></tbody>
+</table></div>
 <h2>1. SELECT: 보고 싶은 열 고르기</h2>
 <pre><code>SELECT name, score
 FROM students;</code></pre>

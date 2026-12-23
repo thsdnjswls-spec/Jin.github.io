@@ -6,10 +6,10 @@
 <main>
 <h1>SQL 두 번째 걸음: GROUP BY로 묶어서 계산하기</h1>
 <p>지난 글의 students 표를 그대로 써요.</p>
-<pre>name   | grade | score
-민수   |   1   |  85
-지영   |   2   |  92
-하늘   |   1   |  78</pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr><tr><td>하늘</td><td>1</td><td>78</td></tr></tbody>
+</table></div>
 <h2>1. 집계 함수: 여러 행을 하나로</h2>
 <pre><code>SELECT COUNT(*), AVG(score), MAX(score)
 FROM students;</code></pre>

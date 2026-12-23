@@ -8,3 +8,7 @@ header{font-size:20px}
 .hero{background:var(--hi);color:var(--hiink);border-radius:28px;padding:40px 24px;text-align:center}
 .card{display:block;background:var(--box);border-radius:18px;padding:22px;margin:16px 0}
 pre{background:var(--box);padding:16px;border-radius:12px;overflow-x:auto}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;background:var(--box);min-width:280px}
+th,td{border:1px solid #8a90a3;padding:8px 18px;text-align:center}
+th{background:var(--hi);color:var(--hiink)}
