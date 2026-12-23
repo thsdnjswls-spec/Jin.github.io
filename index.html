@@ -2,11 +2,12 @@
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jin의 지식창고</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header><a href="index.html">Jin의 지식창고</a></header>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
 <main>
-<section class="hero"><h1>알아두면 은근히<br>쓸모 있는 이야기</h1><p>오늘 궁금했던 것, 여기서 가볍게 확인하고 가세요.</p></section>
-<h2>SQL 자료실</h2>
-<a class="card" href="sql-basic.html"><strong>SQL 첫걸음: SELECT로 원하는 데이터 꺼내기</strong><br>SELECT, WHERE, ORDER BY를 예제로 알아봐요.</a>
-<a class="card" href="sql-group-by.html"><strong>SQL 두 번째 걸음: GROUP BY로 묶어서 계산하기</strong><br>COUNT, AVG, GROUP BY, HAVING을 예제로 알아봐요.</a>
-</main></body></html>
-
+<section class="hero"><h1>알아두면 은근히<br>쓸모 있는 이야기</h1><p>오늘 궁금했던 것, 여기서 가볍게 확인하고 가세요.</p><input id="q" type="search" aria-label="글 검색" placeholder="무엇이 궁금하세요?"></section>
+<nav class="topics" aria-label="주제"><a data-c="all" href="list.html">전체</a><a data-c="sql" href="list.html?c=sql">SQL</a><a data-c="it" href="list.html?c=it">IT·컴퓨터</a><a data-c="life" href="list.html?c=life">생활 꿀팁</a><a data-c="history" href="list.html?c=history">역사·상식</a><a data-c="science" href="list.html?c=science">과학</a></nav>
+<h2>오늘의 쓸모</h2>
+<div id="list" data-limit="6"></div>
+</main>
+<script src="posts.js"></script><script src="site.js"></script>
+</body></html>

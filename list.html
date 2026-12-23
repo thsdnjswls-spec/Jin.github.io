@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>글 목록 - Jin의 지식창고</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1 id="list-title">전체 글 목록</h1>
+<div class="hero"><input id="q" type="search" aria-label="글 검색" placeholder="무엇이 궁금하세요?"></div>
+<nav class="topics" aria-label="주제"><a data-c="all" href="list.html">전체</a><a data-c="sql" href="list.html?c=sql">SQL</a><a data-c="it" href="list.html?c=it">IT·컴퓨터</a><a data-c="life" href="list.html?c=life">생활 꿀팁</a><a data-c="history" href="list.html?c=history">역사·상식</a><a data-c="science" href="list.html?c=science">과학</a></nav>
+<div id="list"></div>
+</main>
+<script src="posts.js"></script><script src="site.js"></script>
+</body></html>

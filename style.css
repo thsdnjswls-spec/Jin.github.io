@@ -12,3 +12,13 @@ pre{background:var(--box);padding:16px;border-radius:12px;overflow-x:auto}
 table{border-collapse:collapse;background:var(--box);min-width:280px}
 th,td{border:1px solid #8a90a3;padding:8px 18px;text-align:center}
 th{background:var(--hi);color:var(--hiink)}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+header nav{display:flex;gap:18px;font-size:17px}
+.hero input{box-sizing:border-box;width:100%;max-width:480px;padding:14px 22px;border:0;border-radius:32px;font:inherit;background:#fff;color:#1f2a44}
+.topics{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:28px 0}
+.topics a{padding:8px 18px;border-radius:24px;background:var(--box);border:1px solid #8a90a3;text-decoration:none}
+.topics a[aria-current]{background:var(--hi);color:var(--hiink)}
+.card{text-decoration:none}
+.card>*{display:block}
+.card .tag{display:inline-block;background:#d6e6ff;color:#1f2a44;border-radius:8px;padding:0 10px;font-size:14px}
+.card strong{font-size:20px;margin:6px 0}
