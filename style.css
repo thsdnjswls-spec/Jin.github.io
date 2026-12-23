@@ -1,0 +1,10 @@
+@import url("https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap");
+:root{color-scheme:light;--bg:#f4f2ec;--ink:#1f2a44;--box:#fff;--hi:#ffd86b;--hiink:#1f2a44}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#171c2b;--ink:#eef0f6;--box:#232a3f}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.75 "Gowun Dodum",sans-serif}
+main,header{max-width:760px;margin:auto;padding:24px}
+a{color:inherit}
+header{font-size:20px}
+.hero{background:var(--hi);color:var(--hiink);border-radius:28px;padding:40px 24px;text-align:center}
+.card{display:block;background:var(--box);border-radius:18px;padding:22px;margin:16px 0}
+pre{background:var(--box);padding:16px;border-radius:12px;overflow-x:auto}

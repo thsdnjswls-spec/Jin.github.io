@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SQL 첫걸음 - Jin의 지식창고</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a></header>
+<main>
+<h1>SQL 첫걸음: SELECT로 원하는 데이터 꺼내기</h1>
+<p>SQL은 데이터베이스에 "이런 데이터를 보여줘" 하고 요청하는 언어예요. 아래 students 표로 연습해 볼게요.</p>
+<pre>name   | grade | score
+민수   |   1   |  85
+지영   |   2   |  92
+하늘   |   1   |  78</pre>
+<h2>1. SELECT: 보고 싶은 열 고르기</h2>
+<pre><code>SELECT name, score
+FROM students;</code></pre>
+<p>모든 열을 보려면 <code>SELECT *</code>를 써요.</p>
+<h2>2. WHERE: 조건에 맞는 행만 고르기</h2>
+<pre><code>SELECT name, score
+FROM students
+WHERE score &gt;= 80;</code></pre>
+<p>결과에는 민수와 지영이 나와요.</p>
+<h2>3. ORDER BY: 순서 정하기</h2>
+<pre><code>SELECT name, score
+FROM students
+ORDER BY score DESC;</code></pre>
+<p><code>DESC</code>는 큰 값부터, <code>ASC</code>는 작은 값부터예요. 지영, 민수, 하늘 순서로 나와요.</p>
+<h2>자주 하는 실수</h2>
+<ul><li>글자 값은 작은따옴표로 감싸요: <code>WHERE name = '지영'</code></li><li>비어 있는 값은 <code>= NULL</code>이 아니라 <code>IS NULL</code>로 찾아요.</li><li>순서는 SELECT, FROM, WHERE, ORDER BY예요.</li></ul>
+<h2>연습 문제</h2>
+<p>1학년 학생을 점수가 높은 순서로 조회해 보세요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT name, score
+FROM students
+WHERE grade = 1
+ORDER BY score DESC;</code></pre></details>
+</main></body></html>
