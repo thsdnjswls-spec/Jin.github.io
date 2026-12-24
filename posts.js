@@ -1,5 +1,6 @@
 // 새 글은 목록 맨 위에 한 덩어리를 추가하세요. cat: sql, it, life, history, science
 window.POSTS = [
+  {cat:"sql", date:"2026-12-25", url:"sql-insert-update-delete.html", title:"SQL 다섯 번째 걸음: INSERT, UPDATE, DELETE로 데이터 넣고 고치고 지우기", desc:"데이터를 넣고, 고치고, 지우는 법과 실수를 막는 습관까지."},
   {cat:"sql", date:"2026-12-24", url:"sql-subquery.html", title:"SQL 네 번째 걸음: 서브쿼리 완전 정복, 질문 속의 질문 풀기", desc:"IN, EXISTS, 상관 서브쿼리, WITH, NULL 함정까지 그림으로 정리했어요."},
   {cat:"life", date:"2026-12-24", url:"life-heating.html", title:"난방비 아끼는 겨울 습관 5가지", desc:"실내온도, 단열, 외출할 때 보일러 설정까지."},
   {cat:"life", date:"2026-12-24", url:"life-frozen-pipe.html", title:"한파에 수도계량기 동파 막는 법", desc:"채우고, 틀고, 녹이기만 기억하세요."},
