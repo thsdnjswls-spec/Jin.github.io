@@ -1,13 +1,17 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>서브쿼리 기초 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>서브쿼리 완전 정복 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2"></head>
 <body>
 <header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
 <main>
-<h1>SQL 네 번째 걸음: 서브쿼리로 질문 속의 질문 풀기</h1>
-<p><strong>난이도: 중급</strong> (SELECT, WHERE, GROUP BY를 아는 분)</p>
-<p>"평균보다 점수가 높은 학생은 누구일까?" 이 질문에 답하려면 <strong>평균부터</strong> 알아야 해요. 이렇게 질문 속에 작은 질문이 들어 있을 때 <strong>서브쿼리</strong>를 써요. 서브쿼리는 <strong>쿼리(데이터베이스에 보내는 요청) 안에 괄호로 넣은 또 하나의 SELECT</strong>예요. 수학에서 괄호 안을 먼저 계산하는 것처럼, 안쪽의 답을 구해서 바깥쪽이 사용한다고 생각하면 쉬워요.</p>
-<p>지난 글의 students 표에 준호를 더하고, 동아리를 적은 clubs 표도 조금 바꿨어요. <code>student_id</code>는 동아리를 신청한 학생의 번호예요.</p>
+<h1>SQL 네 번째 걸음: 서브쿼리 완전 정복, 질문 속의 질문 풀기</h1>
+<p><strong>난이도: 중급</strong> (SELECT, WHERE, GROUP BY, JOIN을 한 번씩 써 본 분)</p>
+<p>"평균보다 점수가 높은 학생은 누구일까?" 쉬워 보이지만, 답하려면 <strong>평균부터</strong> 알아야 해요. 평균을 따로 조회해 숫자를 옮겨 적을 수도 있지만, 데이터가 바뀌면 처음부터 다시 해야 하죠. 이럴 때 꺼내는 도구가 <strong>서브쿼리</strong>예요. 오늘은 개념부터 실무에서 걸려 넘어지기 쉬운 함정까지 차근차근 정리해 볼게요.</p>
+<div class="card"><strong>이 글에서 얻어 갈 것</strong><span>서브쿼리의 4가지 모양 · IN과 EXISTS · 상관 서브쿼리 · JOIN, WITH, 윈도 함수로 바꿔 쓰기 · NULL 함정 · 연습 문제 4개</span></div>
+<h2>목차</h2>
+<ol><li><a href="#s1">서브쿼리란?</a></li><li><a href="#s2">값 하나: 스칼라 서브쿼리</a></li><li><a href="#s3">값 목록: IN</a></li><li><a href="#s4">있는지 확인: EXISTS</a></li><li><a href="#s5">표처럼 쓰기: FROM과 WITH</a></li><li><a href="#s6">상관 서브쿼리</a></li><li><a href="#s7">다르게 쓰는 방법</a></li><li><a href="#s8">자주 하는 실수와 성능</a></li><li><a href="#s9">한눈에 정리</a></li><li><a href="#s10">연습 문제</a></li></ol>
+<h2>0. 준비: 연습용 데이터</h2>
+<p>지난 글의 students 표에 준호를 더하고, clubs(동아리 신청) 표도 조금 바꿨어요. <code>student_id</code>는 신청한 학생의 번호이고, students의 <code>id</code>와 짝이 돼요.</p>
 <h3>students (학생)</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>id</th><th>name</th><th>grade</th><th>score</th></tr></thead>
@@ -18,40 +22,109 @@
 <thead><tr><th>student_id</th><th>club</th></tr></thead>
 <tbody><tr><td>1</td><td>축구</td></tr><tr><td>2</td><td>미술</td></tr><tr><td>2</td><td>독서</td></tr><tr><td>3</td><td>축구</td></tr></tbody>
 </table></div>
-
-<h2>1. 값 하나를 돌려주는 서브쿼리</h2>
-<p>반 평균을 먼저 구하고, 그 점수보다 높은 학생을 찾아요.</p>
+<p>직접 따라 해 보고 싶다면 아래를 SQLite 같은 연습 환경에 그대로 붙여 넣으세요.</p>
+<details><summary>연습용 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE students (id INTEGER, name TEXT, grade INTEGER, score INTEGER);
+INSERT INTO students VALUES
+  (1,'민수',1,85), (2,'지영',2,92), (3,'하늘',1,78), (4,'준호',2,70);
+CREATE TABLE clubs (student_id INTEGER, club TEXT);
+INSERT INTO clubs VALUES (1,'축구'), (2,'미술'), (2,'독서'), (3,'축구');</code></pre></details>
+<h2 id="s1">1. 서브쿼리란?</h2>
+<p><strong>쿼리</strong>는 데이터베이스에 보내는 요청이에요. <strong>서브쿼리</strong>는 그 요청 안에 괄호로 넣은 또 하나의 SELECT이고요. 바깥은 <strong>메인 쿼리</strong>(바깥 쿼리)라고 불러요. 요리할 때 육수를 먼저 끓여 놓고 그 육수로 국을 만드는 것과 같아요.</p>
+<figure style="margin:24px auto;max-width:420px;text-align:center">
+<svg viewBox="0 0 360 266" width="100%" role="img" aria-label="안쪽 쿼리가 평균 81.25를 구하고, 바깥 쿼리가 그 값보다 높은 학생을 고르는 흐름"><rect x="30" y="4" width="300" height="54" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="26.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">① 안쪽 쿼리</text><text x="180.0" y="46.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">SELECT AVG(score) FROM students</text><path d="M180 58V77" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 76L180 84L186 76Z" style="fill:var(--ink)"/><rect x="110" y="84" width="140" height="40" rx="12" style="fill:var(--hi);stroke:#8a90a3"/><text x="180.0" y="109.0" text-anchor="middle" style="fill:var(--hiink);font-size:14px">값: 81.25</text><path d="M180 124V143" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 142L180 150L186 142Z" style="fill:var(--ink)"/><rect x="30" y="150" width="300" height="54" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="172.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">② 바깥 쿼리</text><text x="180.0" y="192.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">WHERE score &gt; 81.25</text><path d="M180 204V217" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 216L180 224L186 216Z" style="fill:var(--ink)"/><rect x="80" y="224" width="200" height="40" rx="12" style="fill:var(--hi);stroke:#8a90a3"/><text x="180.0" y="249.0" text-anchor="middle" style="fill:var(--hiink);font-size:14px">결과: 민수, 지영</text></svg>
+<figcaption style="font-size:14px">그림 1. 서브쿼리를 읽는 순서: 안쪽부터, 그다음 바깥쪽</figcaption>
+</figure>
+<p>돌려주는 결과의 모양에 따라 쓰는 방법이 달라져요. 이 표가 오늘의 지도예요.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>종류</th><th>돌려주는 모양</th><th>주로 쓰는 곳</th></tr></thead>
+<tbody><tr><td>스칼라</td><td>1행 1열 (값 하나)</td><td>SELECT, WHERE</td></tr><tr><td>목록(다중 행)</td><td>여러 행 1열</td><td>IN</td></tr><tr><td>존재 확인</td><td>행이 있는지 여부</td><td>EXISTS</td></tr><tr><td>인라인 뷰</td><td>여러 행 여러 열</td><td>FROM</td></tr></tbody>
+</table></div>
+<h2 id="s2">2. 값 하나: 스칼라 서브쿼리</h2>
+<p><strong>스칼라</strong>는 "값 하나"라는 뜻이에요. 반 평균을 구해 그보다 높은 학생을 찾아볼게요. <code>AVG</code>는 평균을 구하는 함수예요.</p>
 <pre><code>SELECT name, score
 FROM students
 WHERE score &gt; (SELECT AVG(score) FROM students)
 ORDER BY id;</code></pre>
-<p>괄호 안의 답은 <code>81.25</code>예요(<code>AVG</code>는 평균). 그래서 바깥쪽은 <code>WHERE score &gt; 81.25</code>처럼 동작해요.</p>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="result">
 <thead><tr><th>name</th><th>score</th></tr></thead>
 <tbody><tr><td>민수</td><td>85</td></tr><tr><td>지영</td><td>92</td></tr></tbody>
 </table></div>
-<p>숫자를 직접 적지 않았기 때문에, 학생이 늘거나 점수가 바뀌어도 쿼리를 고칠 필요가 없어요.</p>
-
-<h2>2. 여러 값을 돌려주는 서브쿼리: IN</h2>
-<p><code>IN</code>은 "이 목록 안에 있으면"이라는 뜻이에요. 초대 명단을 먼저 뽑고, 명단에 이름이 있는 사람만 입장시키는 것과 비슷해요. 축구를 신청한 학생을 찾아볼게요.</p>
+<figure style="margin:24px auto;max-width:420px;text-align:center">
+<svg viewBox="0 0 360 182" width="100%" role="img" aria-label="학생별 점수 막대그래프. 평균 81.25보다 높은 학생은 민수 85점, 지영 92점"><text x="34" y="47" text-anchor="end" style="fill:var(--ink);font-size:14px">민수</text><rect x="42" y="30" width="221.0" height="24" rx="5" style="fill:var(--hi)"/><text x="50" y="47" style="fill:var(--hiink);font-size:14px">85점</text><text x="34" y="83" text-anchor="end" style="fill:var(--ink);font-size:14px">지영</text><rect x="42" y="66" width="239.20000000000002" height="24" rx="5" style="fill:var(--hi)"/><text x="50" y="83" style="fill:var(--hiink);font-size:14px">92점</text><text x="34" y="119" text-anchor="end" style="fill:var(--ink);font-size:14px">하늘</text><rect x="42" y="102" width="202.8" height="24" rx="5" style="fill:#8a90a3"/><text x="50" y="119" style="fill:#111;font-size:14px">78점</text><text x="34" y="155" text-anchor="end" style="fill:var(--ink);font-size:14px">준호</text><rect x="42" y="138" width="182.0" height="24" rx="5" style="fill:#8a90a3"/><text x="50" y="155" style="fill:#111;font-size:14px">70점</text><path d="M253.25 20V176" style="stroke:var(--ink);stroke-width:2;stroke-dasharray:5 4"/><text x="253.25" y="14" text-anchor="middle" style="fill:var(--ink);font-size:13px">평균 81.25</text></svg>
+<figcaption style="font-size:14px">그림 2. 평균선을 넘은 막대(노란색)만 결과에 남아요</figcaption>
+</figure>
+<p>스칼라 서브쿼리는 <code>SELECT</code> 자리에도 넣을 수 있어요. 각 학생이 평균에서 얼마나 떨어져 있는지 한 번에 볼 수 있죠.</p>
+<pre><code>SELECT name,
+       score,
+       score - (SELECT AVG(score) FROM students) AS diff
+FROM students
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>score</th><th>diff</th></tr></thead>
+<tbody><tr><td>민수</td><td>85</td><td>3.75</td></tr><tr><td>지영</td><td>92</td><td>10.75</td></tr><tr><td>하늘</td><td>78</td><td>-3.25</td></tr><tr><td>준호</td><td>70</td><td>-11.25</td></tr></tbody>
+</table></div>
+<p><code>AS diff</code>처럼 붙인 이름을 <strong>별칭</strong>(별명)이라고 해요.</p>
+<h2 id="s3">3. 값 목록: IN</h2>
+<p><code>IN</code>은 "이 목록 안에 있으면"이라는 뜻이에요. 초대 명단을 먼저 뽑고, 명단에 있는 사람만 입장시키는 방식이죠. 축구를 신청한 학생을 찾아볼게요.</p>
 <pre><code>SELECT name
 FROM students
 WHERE id IN (SELECT student_id FROM clubs WHERE club = '축구')
 ORDER BY id;</code></pre>
-<p>안쪽에서 번호 1, 3이 나오고, 바깥쪽은 그 번호의 학생인 <strong>민수, 하늘</strong>을 보여 줘요.</p>
-
-<h2>3. FROM 자리에 넣기: 결과를 표처럼 쓰기</h2>
-<p>서브쿼리의 결과를 <strong>임시 표</strong>처럼 쓸 수도 있어요. "학년 평균 중에서 가장 높은 값"은 학년별 평균표를 먼저 만들고, 거기서 최댓값(<code>MAX</code>)을 고르면 돼요.</p>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th></tr></thead>
+<tbody><tr><td>민수</td></tr><tr><td>하늘</td></tr></tbody>
+</table></div>
+<p>안쪽에서 번호 목록 <code>(1, 3)</code>이 나오고, 바깥쪽이 그 번호의 학생을 찾아요. 반대로 <code>NOT IN</code>은 "목록에 없으면"인데, 8번에서 볼 함정이 있으니 꼭 읽어 주세요.</p>
+<h2 id="s4">4. 있는지 확인: EXISTS</h2>
+<p><code>EXISTS</code>는 값이 무엇인지는 보지 않고 <strong>"조건에 맞는 행이 하나라도 있니?"</strong>만 물어요. 우편함을 열어 편지가 있는지만 보는 것과 같아요. 그래서 안쪽에는 관례적으로 <code>SELECT 1</code>을 적어요.</p>
+<pre><code>SELECT s.name
+FROM students AS s
+WHERE EXISTS (
+  SELECT 1
+  FROM clubs AS c
+  WHERE c.student_id = s.id
+)
+ORDER BY s.id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th></tr></thead>
+<tbody><tr><td>민수</td></tr><tr><td>지영</td></tr><tr><td>하늘</td></tr></tbody>
+</table></div>
+<p>지영은 동아리가 두 개지만 <strong>한 번만</strong> 나와요. JOIN으로 이어 붙였다면 두 줄이 됐을 거예요. 신청이 없는 학생은 <code>NOT EXISTS</code>로 찾아요.</p>
+<pre><code>SELECT s.name
+FROM students AS s
+WHERE NOT EXISTS (
+  SELECT 1 FROM clubs AS c WHERE c.student_id = s.id
+);</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th></tr></thead>
+<tbody><tr><td>준호</td></tr></tbody>
+</table></div>
+<h2 id="s5">5. 표처럼 쓰기: FROM 서브쿼리와 WITH</h2>
+<p><code>FROM</code> 자리의 서브쿼리는 <strong>인라인 뷰</strong>라고도 해요. 잠깐 만들어 쓰는 임시 표예요. "학년 평균 중 가장 높은 값"은 학년별 평균표를 먼저 만들면 풀려요.</p>
 <pre><code>SELECT MAX(avg_score) AS best
 FROM (
   SELECT grade, AVG(score) AS avg_score
   FROM students
   GROUP BY grade
 ) AS g;</code></pre>
-<p>안쪽 표는 1학년 81.5, 2학년 81.0이고, 최종 결과는 <code>81.5</code>예요. <code>AS</code>는 <strong>별칭</strong>(별명)을 붙이는 말이에요. 여기서는 평균 열을 <code>avg_score</code>, 임시 표를 <code>g</code>라고 불렀어요.</p>
-
-<h2>4. 상관 서브쿼리: 한 줄마다 다시 묻기</h2>
-<p>이번에는 "<strong>자기 학년</strong> 평균보다 높은 학생"이에요. 안쪽 쿼리가 바깥쪽 학생의 학년을 가져다 쓰는데, 이런 것을 <strong>상관 서브쿼리</strong>라고 해요. 학생을 한 명씩 불러 "너희 학년 평균은 몇 점이지?" 하고 확인하는 셈이에요.</p>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>best</th></tr></thead>
+<tbody><tr><td>81.5</td></tr></tbody>
+</table></div>
+<p>괄호가 깊어지면 읽기 힘들어져요. 이때 <code>WITH</code>(<strong>CTE</strong>, 이름을 붙인 임시 결과)를 쓰면 위에서 아래로 읽을 수 있어요. 결과는 같아요. MySQL은 8.0 버전부터 지원해요.</p>
+<pre><code>WITH grade_avg AS (
+  SELECT grade, AVG(score) AS avg_score
+  FROM students
+  GROUP BY grade
+)
+SELECT MAX(avg_score) AS best
+FROM grade_avg;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>best</th></tr></thead>
+<tbody><tr><td>81.5</td></tr></tbody>
+</table></div>
+<h2 id="s6">6. 상관 서브쿼리: 한 줄마다 다시 묻기</h2>
+<p>이번 질문은 "<strong>자기 학년</strong> 평균보다 높은 학생"이에요. 안쪽 쿼리가 바깥 학생의 학년을 가져다 쓰는데, 이런 것을 <strong>상관 서브쿼리</strong>라고 해요.</p>
 <pre><code>SELECT s.name, s.grade, s.score
 FROM students AS s
 WHERE s.score &gt; (
@@ -60,26 +133,115 @@ WHERE s.score &gt; (
   WHERE t.grade = s.grade
 )
 ORDER BY s.id;</code></pre>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="result">
 <thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
 <tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr></tbody>
 </table></div>
-<p><code>s</code>와 <code>t</code>는 같은 students 표지만, 바깥에서 보는 것과 안에서 계산하는 것을 구분하려고 별칭을 다르게 붙였어요. 표가 아주 크면 느려질 수 있다는 점도 기억해 두세요.</p>
-
-<h2>자주 하는 실수</h2>
-<ul>
-<li><strong><code>=</code> 뒤에 여러 줄이 나오는 서브쿼리 쓰기:</strong> <code>=</code>은 값 하나와 비교할 때 써요. 여러 줄이 나오면 많은 DB는 오류를 내는데, SQLite는 오류 없이 <strong>첫 번째 값만</strong> 사용해서 더 헷갈려요. 여러 값이면 <code>IN</code>을 쓰세요.</li>
-<li><strong><code>NOT IN</code> 목록에 <code>NULL</code>이 섞이기:</strong> <code>NULL</code>은 "값을 모름"이라는 뜻이에요. 목록에 하나라도 있으면 <code>NOT IN</code> 결과가 <strong>한 줄도 안 나와요</strong>. 안쪽에 <code>WHERE student_id IS NOT NULL</code>을 붙이면 막을 수 있어요.</li>
-<li><strong>괄호와 별칭 빠뜨리기:</strong> 서브쿼리는 꼭 괄호로 감싸요. <code>FROM</code> 자리에 넣을 때는 별칭을 요구하는 DB(예: MySQL)가 있으니 항상 붙이는 게 좋아요.</li>
-</ul>
-
-<h2>연습 문제</h2>
-<p>1. 점수가 <strong>가장 높은</strong> 학생의 이름과 점수를 조회해 보세요.</p>
+<p>개념적으로는 학생을 한 명씩 불러 이렇게 확인하는 셈이에요.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>학생</th><th>학년</th><th>내 점수</th><th>학년 평균</th><th>통과?</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td><td>81.5</td><td>✅</td></tr><tr><td>지영</td><td>2</td><td>92</td><td>81.0</td><td>✅</td></tr><tr><td>하늘</td><td>1</td><td>78</td><td>81.5</td><td>❌</td></tr><tr><td>준호</td><td>2</td><td>70</td><td>81.0</td><td>❌</td></tr></tbody>
+</table></div>
+<p><code>s</code>와 <code>t</code>는 같은 students 표지만, 바깥에서 보는 것과 안에서 계산하는 것을 구분하려고 별칭을 다르게 붙였어요. 실제 데이터베이스는 내부에서 더 효율적인 방법으로 바꿔 실행하기도 해요.</p>
+<h2 id="s7">7. 같은 답, 다른 방법</h2>
+<p>SQL은 한 문제를 여러 방식으로 풀 수 있어요. <strong>JOIN</strong>을 쓰면 학년 평균표를 한 번 만들어 이어 붙여요.</p>
+<pre><code>SELECT s.name, s.grade, s.score
+FROM students AS s
+INNER JOIN (
+  SELECT grade, AVG(score) AS avg_score
+  FROM students
+  GROUP BY grade
+) AS g
+  ON s.grade = g.grade
+WHERE s.score &gt; g.avg_score
+ORDER BY s.id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr></tbody>
+</table></div>
+<p><strong>윈도 함수</strong>는 행을 합치지 않고 그룹 계산값을 옆에 붙여 주는 함수예요. <code>PARTITION BY grade</code>는 "학년별로 나눠서"라는 뜻이에요. SQLite 3.25, MySQL 8.0 이상에서 쓸 수 있어요.</p>
+<pre><code>SELECT name, grade, score
+FROM (
+  SELECT id, name, grade, score,
+         AVG(score) OVER (PARTITION BY grade) AS avg_score
+  FROM students
+) AS x
+WHERE score &gt; avg_score
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr></tbody>
+</table></div>
+<div class="table-wrap"><table>
+<thead><tr><th>방법</th><th>장점</th><th>고를 때</th></tr></thead>
+<tbody><tr><td>서브쿼리</td><td>질문 순서대로 읽혀요</td><td>조건이 단순할 때</td></tr><tr><td>JOIN</td><td>두 표의 열을 함께 보여줘요</td><td>평균 같은 값도 출력할 때</td></tr><tr><td>WITH</td><td>단계가 눈에 보여요</td><td>괄호가 여러 겹일 때</td></tr><tr><td>윈도 함수</td><td>원래 행을 유지해요</td><td>그룹 계산과 비교할 때</td></tr></tbody>
+</table></div>
+<h2 id="s8">8. 자주 하는 실수와 성능</h2>
+<h3>실수 1. <code>=</code> 뒤에서 여러 줄이 나오는 경우</h3>
+<p><code>=</code>은 값 하나와 비교해요. 여러 줄이 나오면 MySQL, PostgreSQL, Oracle은 오류를 내지만, SQLite는 오류 없이 <strong>첫 번째 값만</strong> 써서 틀린 줄도 모를 수 있어요. 여러 값이면 <code>IN</code>을 쓰세요.</p>
+<h3>실수 2. <code>NOT IN</code> 목록에 <code>NULL</code>이 섞이는 경우</h3>
+<p><code>NULL</code>은 "값을 모름"이에요. 모르는 값과 다른지는 누구도 알 수 없어서, 아래 쿼리는 <strong>한 줄도 나오지 않아요</strong>. (<code>UNION ALL SELECT NULL</code>은 목록에 NULL을 일부러 섞는 코드예요.)</p>
+<pre><code>SELECT name
+FROM students
+WHERE id NOT IN (
+  SELECT student_id FROM clubs WHERE student_id IN (1, 2)
+  UNION ALL
+  SELECT NULL
+);</code></pre>
+<p>결과: 0줄</p>
+<figure style="margin:24px auto;max-width:420px;text-align:center">
+<svg viewBox="0 0 360 214" width="100%" role="img" aria-label="NOT IN 목록에 NULL이 있으면 결과가 알 수 없음이 되어 행이 빠지는 과정"><rect x="40" y="4" width="280" height="40" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="29.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">준호(4) NOT IN (1, 2, NULL)</text><path d="M180 44V59" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 58L180 66L186 58Z" style="fill:var(--ink)"/><rect x="20" y="66" width="320" height="52" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="87.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">4≠1 참  그리고  4≠2 참</text><text x="180.0" y="107.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">그리고  4≠NULL → 알 수 없음</text><path d="M180 118V133" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 132L180 140L186 132Z" style="fill:var(--ink)"/><rect x="80" y="140" width="200" height="30" rx="12" style="fill:var(--hi);stroke:#8a90a3"/><text x="180.0" y="160.0" text-anchor="middle" style="fill:var(--hiink);font-size:14px">전체 = 알 수 없음</text><path d="M180 170V177" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 176L180 184L186 176Z" style="fill:var(--ink)"/><rect x="40" y="184" width="280" height="28" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="203.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">WHERE는 참만 통과 → 제외</text></svg>
+<figcaption style="font-size:14px">그림 3. NULL 하나가 모든 행을 떨어뜨려요</figcaption>
+</figure>
+<p>해결책은 안쪽에 <code>WHERE student_id IS NOT NULL</code>을 붙이거나 <code>NOT EXISTS</code>를 쓰는 거예요.</p>
+<h3>실수 3. 괄호와 별칭 빠뜨리기</h3>
+<p>서브쿼리는 반드시 괄호로 감싸요. <code>FROM</code> 자리에 넣을 때는 MySQL처럼 별칭을 요구하는 DB가 있으니 항상 붙이는 습관이 좋아요.</p>
+<h3>성능 체크 포인트</h3>
+<ul><li><strong>인덱스</strong>(책 뒤의 찾아보기 같은 것): 상관 서브쿼리에서 연결에 쓰는 열(<code>c.student_id</code>)에 있으면 도움이 돼요.</li><li><strong>IN과 EXISTS:</strong> 어느 쪽이 항상 빠르다고 할 수 없어요. 데이터베이스와 데이터 양에 따라 달라요.</li><li><strong>실행 계획 확인:</strong> 느리다면 <code>EXPLAIN</code>(SQLite는 <code>EXPLAIN QUERY PLAN</code>)으로 DB가 어떻게 처리하는지 먼저 보세요.</li></ul>
+<h2 id="s9">9. 한눈에 정리</h2>
+<figure style="margin:24px auto;max-width:420px;text-align:center">
+<svg viewBox="0 0 360 330" width="100%" role="img" aria-label="상황별 서브쿼리 선택 순서도"><rect x="70" y="4" width="220" height="40" rx="12" style="fill:var(--hi);stroke:#8a90a3"/><text x="180.0" y="29.0" text-anchor="middle" style="fill:var(--hiink);font-size:14px">안쪽에서 뭐가 필요할까?</text><path d="M180 44V55" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 54L180 62L186 54Z" style="fill:var(--ink)"/><rect x="20" y="62" width="320" height="52" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="83.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">값 하나 (평균, 최댓값)</text><text x="180.0" y="103.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">→ =, &gt;, &lt; 로 비교</text><path d="M180 114V125" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 124L180 132L186 124Z" style="fill:var(--ink)"/><rect x="20" y="132" width="320" height="52" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="153.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">값 목록 (번호 여러 개)</text><text x="180.0" y="173.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">→ IN</text><path d="M180 184V195" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 194L180 202L186 194Z" style="fill:var(--ink)"/><rect x="20" y="202" width="320" height="52" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="223.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">있는지 없는지만 확인</text><text x="180.0" y="243.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">→ EXISTS / NOT EXISTS</text><path d="M180 254V265" style="stroke:var(--ink);stroke-width:2;fill:none"/><path d="M174 264L180 272L186 264Z" style="fill:var(--ink)"/><rect x="20" y="272" width="320" height="52" rx="12" style="fill:var(--box);stroke:#8a90a3"/><text x="180.0" y="293.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">표 모양의 중간 결과</text><text x="180.0" y="313.0" text-anchor="middle" style="fill:var(--ink);font-size:14px">→ FROM 서브쿼리 또는 WITH</text></svg>
+<figcaption style="font-size:14px">그림 4. 위에서부터 내려오며 내 상황에 맞는 칸을 고르세요</figcaption>
+</figure>
+<div class="card"><strong>기억할 세 가지</strong><span>① 안쪽부터 읽기 (상관 서브쿼리는 바깥 행을 보며 읽기) ② 결과 모양에 맞는 연산자 고르기 ③ NOT IN을 쓸 땐 NULL 확인하기</span></div>
+<h2 id="s10">10. 연습 문제</h2>
+<p><strong>1.</strong> 점수가 <strong>가장 높은</strong> 학생의 이름과 점수를 조회해 보세요.</p>
 <details><summary>정답 보기</summary><pre><code>SELECT name, score
 FROM students
-WHERE score = (SELECT MAX(score) FROM students);</code></pre><p>결과는 지영, 92점이에요. 최고 점수는 값 하나라서 <code>=</code>을 써도 괜찮아요.</p></details>
-<p>2. 동아리를 <strong>하나도 신청하지 않은</strong> 학생의 이름을 서브쿼리로 조회해 보세요.</p>
+WHERE score = (SELECT MAX(score) FROM students);</code></pre><div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>score</th></tr></thead>
+<tbody><tr><td>지영</td><td>92</td></tr></tbody>
+</table></div><p>최고 점수는 값 하나라서 <code>=</code>을 써도 괜찮아요.</p></details>
+<p><strong>2.</strong> 동아리를 <strong>하나도 신청하지 않은</strong> 학생을 <code>NOT IN</code>으로 찾아보세요.</p>
 <details><summary>정답 보기</summary><pre><code>SELECT name
 FROM students
-WHERE id NOT IN (SELECT student_id FROM clubs);</code></pre><p>결과는 준호예요. 이 clubs 표의 <code>student_id</code>에는 <code>NULL</code>이 없어서 그대로 써도 돼요.</p></details>
+WHERE id NOT IN (
+  SELECT student_id FROM clubs WHERE student_id IS NOT NULL
+);</code></pre><div class="table-wrap"><table class="result">
+<thead><tr><th>name</th></tr></thead>
+<tbody><tr><td>준호</td></tr></tbody>
+</table></div><p><code>IS NOT NULL</code>을 붙여 두면 나중에 빈 값이 들어와도 안전해요.</p></details>
+<p><strong>3.</strong> <strong>각 학년의 1등</strong>을 상관 서브쿼리로 조회해 보세요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT s.name, s.grade, s.score
+FROM students AS s
+WHERE s.score = (
+  SELECT MAX(t.score) FROM students AS t WHERE t.grade = s.grade
+)
+ORDER BY s.grade;</code></pre><div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>민수</td><td>1</td><td>85</td></tr><tr><td>지영</td><td>2</td><td>92</td></tr></tbody>
+</table></div><p>동점자가 있으면 모두 나와요.</p></details>
+<p><strong>4.</strong> 동아리를 <strong>2개 이상</strong> 신청한 학생의 이름을 조회해 보세요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT name
+FROM students
+WHERE id IN (
+  SELECT student_id
+  FROM clubs
+  GROUP BY student_id
+  HAVING COUNT(*) &gt;= 2
+);</code></pre><div class="table-wrap"><table class="result">
+<thead><tr><th>name</th></tr></thead>
+<tbody><tr><td>지영</td></tr></tbody>
+</table></div><p>안쪽에서 <code>HAVING</code>으로 번호를 먼저 골라냈어요.</p></details>
+<p>서브쿼리는 "먼저 알아야 할 것이 뭐지?"라고 스스로 묻는 습관에서 시작해요. 그 답을 괄호에 넣으면 끝이에요. 긴 글 읽어 주셔서 고마워요!</p>
 </main></body></html>
