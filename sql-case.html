@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CASE 식 기초 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2"></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>SQL 여섯 번째 걸음: CASE로 조건에 따라 다르게 보여 주기</h1>
+<p><strong>난이도: 초급</strong> (SELECT, WHERE, GROUP BY를 아는 분)</p>
+<p>점수표를 보다가 "85점은 우수, 60점대는 노력" 처럼 <strong>이름표</strong>를 붙이고 싶을 때가 있어요. 이때 쓰는 것이 <code>CASE</code> 식이에요. <strong>식</strong>은 계산해서 값 하나를 돌려주는 조각이라는 뜻이에요. 우체국에서 편지를 무게에 따라 다른 칸에 나눠 담듯, <code>CASE</code>는 조건에 따라 다른 값을 골라 줘요.</p>
+
+<h2>0. 준비: 연습용 students 표</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>id</th><th>name</th><th>grade</th><th>score</th></tr></thead>
+<tbody><tr><td>1</td><td>민수</td><td>1</td><td>85</td></tr><tr><td>2</td><td>지영</td><td>2</td><td>92</td></tr><tr><td>3</td><td>하늘</td><td>1</td><td>78</td></tr><tr><td>4</td><td>준호</td><td>2</td><td>65</td></tr><tr><td>5</td><td>서연</td><td>1</td><td>NULL</td></tr></tbody>
+</table></div>
+<p>행은 표의 가로줄(학생 한 명), 열은 세로줄이에요. 서연의 <code>NULL</code>은 0점이 아니라 "아직 값이 없음"이라는 표시예요.</p>
+<details><summary>연습용 표 만들기 코드 (SQLite)</summary><pre><code class="setup">CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT, grade INTEGER, score INTEGER);
+INSERT INTO students VALUES (1,'민수',1,85), (2,'지영',2,92), (3,'하늘',1,78), (4,'준호',2,65), (5,'서연',1,NULL);</code></pre></details>
+
+<h2>1. 기본 모양: WHEN, THEN, ELSE, END</h2>
+<p><code>WHEN</code> 뒤에는 조건, <code>THEN</code> 뒤에는 그 조건이 맞을 때 보여 줄 값을 적어요. <code>ELSE</code>는 "그 밖의 경우", <code>END</code>는 "여기서 끝"이라는 표시예요. <code>AS level</code>은 새로 생긴 열에 level이라는 <strong>별칭</strong>(별명)을 붙이는 말이에요.</p>
+<pre><code>SELECT name, score,
+  CASE
+    WHEN score &gt;= 90 THEN '최우수'
+    WHEN score &gt;= 80 THEN '우수'
+    WHEN score IS NULL THEN '미응시'
+    ELSE '노력'
+  END AS level
+FROM students
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>score</th><th>level</th></tr></thead>
+<tbody><tr><td>민수</td><td>85</td><td>우수</td></tr><tr><td>지영</td><td>92</td><td>최우수</td></tr><tr><td>하늘</td><td>78</td><td>노력</td></tr><tr><td>준호</td><td>65</td><td>노력</td></tr><tr><td>서연</td><td>NULL</td><td>미응시</td></tr></tbody>
+</table></div>
+<p><code>CASE</code>는 결과를 <strong>보여 줄 때만</strong> 값을 바꿔요. students 표에 저장된 내용은 그대로예요.</p>
+
+<h2>2. 위에서부터 처음 맞는 것 하나만</h2>
+<p><code>CASE</code>는 <code>WHEN</code>을 <strong>위에서부터</strong> 확인하다가, 처음 맞는 조건을 만나면 거기서 멈춰요. 그래서 순서가 중요해요. 아래는 순서를 <strong>잘못</strong> 쓴 예예요.</p>
+<pre><code>SELECT name, score,
+  CASE
+    WHEN score &gt;= 80 THEN '우수'
+    WHEN score &gt;= 90 THEN '최우수'
+    ELSE '그 외'
+  END AS level
+FROM students
+WHERE name = '지영';</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>score</th><th>level</th></tr></thead>
+<tbody><tr><td>지영</td><td>92</td><td>우수</td></tr></tbody>
+</table></div>
+<p>92점인데도 "최우수"가 안 나와요. 80점 이상이라는 첫 번째 조건에서 이미 걸렸기 때문이에요. <strong>좁은 조건(90점 이상)을 먼저</strong> 적어 주세요.</p>
+
+<h2>3. 짧은 모양: 값이 딱 같을 때</h2>
+<p>"이 열의 값이 1이면, 2이면"처럼 <strong>같은지만</strong> 비교할 때는 <code>CASE</code> 바로 뒤에 열 이름을 적어 짧게 쓸 수 있어요.</p>
+<pre><code>SELECT name,
+  CASE grade
+    WHEN 1 THEN '1학년'
+    WHEN 2 THEN '2학년'
+  END AS grade_name
+FROM students
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>grade_name</th></tr></thead>
+<tbody><tr><td>민수</td><td>1학년</td></tr><tr><td>지영</td><td>2학년</td></tr><tr><td>하늘</td><td>1학년</td></tr><tr><td>준호</td><td>2학년</td></tr><tr><td>서연</td><td>1학년</td></tr></tbody>
+</table></div>
+<p>여기서는 <code>ELSE</code>를 생략했어요. 생략했는데 맞는 조건이 하나도 없으면 결과는 <code>NULL</code>이 돼요.</p>
+
+<h2>4. 개수 세기: 조건별로 나눠 담기</h2>
+<p><code>SUM</code>은 값을 모두 더하는 함수예요. 조건에 맞으면 1, 아니면 0을 만들어 더하면 <strong>조건에 맞는 학생 수</strong>가 돼요. 손가락으로 하나씩 꼽으며 세는 것과 같아요. 학년별로 80점 이상과 미응시 인원을 한 표에 담아 볼게요.</p>
+<pre><code>SELECT grade,
+  COUNT(*) AS total,
+  SUM(CASE WHEN score &gt;= 80 THEN 1 ELSE 0 END) AS good,
+  SUM(CASE WHEN score IS NULL THEN 1 ELSE 0 END) AS absent
+FROM students
+GROUP BY grade
+ORDER BY grade;</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>grade</th><th>total</th><th>good</th><th>absent</th></tr></thead>
+<tbody><tr><td>1</td><td>3</td><td>1</td><td>1</td></tr><tr><td>2</td><td>2</td><td>1</td><td>0</td></tr></tbody>
+</table></div>
+<p><code>WHERE score &gt;= 80</code>으로 걸렀다면 다른 학생들이 사라져서 전체 인원을 함께 셀 수 없어요. <code>CASE</code>를 쓰면 행은 모두 남긴 채 셀 것만 골라 셀 수 있어요.</p>
+
+<h2>5. 원하는 순서로 정렬하기</h2>
+<p><code>ORDER BY</code>에도 <code>CASE</code>를 쓸 수 있어요. 점수가 없는 학생은 맨 뒤로 보내고, 나머지는 높은 점수부터 볼게요. 먼저 "점수 없음"에 1, 나머지에 0을 붙여 줄을 세운다고 생각하면 돼요.</p>
+<pre><code>SELECT name, score
+FROM students
+ORDER BY
+  CASE WHEN score IS NULL THEN 1 ELSE 0 END,
+  score DESC;</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>name</th><th>score</th></tr></thead>
+<tbody><tr><td>지영</td><td>92</td></tr><tr><td>민수</td><td>85</td></tr><tr><td>하늘</td><td>78</td></tr><tr><td>준호</td><td>65</td></tr><tr><td>서연</td><td>NULL</td></tr></tbody>
+</table></div>
+
+<h2>자주 하는 실수</h2>
+<ul>
+<li><strong><code>END</code>를 빠뜨리기:</strong> <code>CASE</code>를 열었으면 꼭 <code>END</code>로 닫아요. 빠지면 오류가 나요.</li>
+<li><strong>넓은 조건을 먼저 쓰기:</strong> <code>score &gt;= 80</code>을 <code>score &gt;= 90</code>보다 위에 두면 최우수가 영영 안 나와요.</li>
+<li><strong><code>NULL</code>을 <code>ELSE</code>에 맡기기:</strong> <code>NULL &gt;= 80</code>은 "맞다"가 되지 않아서, 따로 처리하지 않으면 미응시 학생이 "노력"으로 분류돼요. <code>WHEN score IS NULL</code>을 적어 주세요.</li>
+<li><strong>짧은 모양으로 <code>NULL</code> 찾기:</strong> <code>CASE score WHEN NULL THEN '미응시'</code>는 작동하지 않아요. <code>CASE WHEN score IS NULL THEN '미응시'</code>로 적어요.</li>
+<li><strong>한 <code>CASE</code>에서 글자와 숫자 섞기:</strong> 어떤 DB는 오류를 내요. 결과 값의 종류는 맞춰 주세요.</li>
+</ul>
+
+<h2>연습 문제</h2>
+<p>1. 80점 이상은 <code>'합격'</code>, 80점 미만은 <code>'재도전'</code>, 점수가 없으면 <code>'대기'</code>를 result 열에 보여 주세요. 번호 순서로 정렬해요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT name,
+  CASE
+    WHEN score IS NULL THEN '대기'
+    WHEN score &gt;= 80 THEN '합격'
+    ELSE '재도전'
+  END AS result
+FROM students
+ORDER BY id;</code></pre><p>민수와 지영은 합격, 하늘과 준호는 재도전, 서연은 대기예요.</p></details>
+<p>2. 전체 학생 중 80점 이상인 학생 수(good)와 80점 미만인 학생 수(low)를 한 줄로 조회해 보세요. 점수가 없는 학생은 둘 다에서 빼요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT
+  SUM(CASE WHEN score &gt;= 80 THEN 1 ELSE 0 END) AS good,
+  SUM(CASE WHEN score &lt; 80 THEN 1 ELSE 0 END) AS low
+FROM students;</code></pre><p>good은 2, low도 2예요. 서연은 두 조건 모두에 맞지 않아 0으로 더해져요.</p></details>
+<p>3. 2학년을 먼저, 그다음 1학년을 보여 주고, 같은 학년 안에서는 번호 순서로 정렬해 보세요. <code>CASE</code>를 사용해요.</p>
+<details><summary>정답 보기</summary><pre><code>SELECT name, grade
+FROM students
+ORDER BY
+  CASE grade WHEN 2 THEN 1 ELSE 2 END,
+  id;</code></pre><p>지영, 준호, 민수, 하늘, 서연 순서로 나와요.</p></details>
+</main></body></html>
