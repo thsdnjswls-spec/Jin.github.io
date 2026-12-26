@@ -22,3 +22,23 @@ header nav{display:flex;gap:18px;font-size:17px}
 .card>*{display:block}
 .card .tag{display:inline-block;background:#d6e6ff;color:#1f2a44;border-radius:8px;padding:0 10px;font-size:14px}
 .card strong{font-size:20px;margin:6px 0}
+.gb{background:var(--box);border-radius:18px;padding:22px;margin:16px 0}
+.gb h2{margin:0 0 4px}
+.gb p{margin:0 0 14px}
+.gb fieldset{border:0;margin:0;padding:0;display:grid;gap:12px}
+.gb fieldset:disabled{opacity:.55}
+.gb input,.gb textarea,.gb select{box-sizing:border-box;width:100%;padding:11px 16px;border:1px solid #8a90a3;border-radius:14px;font:inherit;background:var(--bg);color:var(--ink)}
+.gb textarea{min-height:120px;resize:vertical}
+.gb button{padding:11px 24px;border:0;border-radius:14px;background:var(--hi);color:var(--hiink);font:inherit;cursor:pointer;white-space:nowrap}
+.gb label span{display:block;font-size:15px}
+.gb .note{min-height:1.75em;margin:8px 0 0;font-size:15px}
+.gb .count{font-size:14px;text-align:right}
+.gb ul{list-style:none;margin:8px 0 0;padding:0}
+.gb li{padding:12px 0;border-top:1px dashed #8a90a3}
+.gb li .msg{display:block;overflow-wrap:anywhere}
+.gb li small{font-size:14px;opacity:.8}
+.gb .line{grid-template-columns:140px 1fr auto}
+.req-top{display:flex;gap:8px;font-size:14px;margin-bottom:4px}
+.req-top span{border-radius:8px;padding:0 10px;color:#1f2a44;background:#d6e6ff}
+.req-top .wait{background:#e6e3da}.req-top .doing{background:#ffd86b}.req-top .done{background:#bfe8c8}
+@media (max-width:560px){.gb .line{grid-template-columns:1fr auto}.gb .line .full{grid-column:1/-1;grid-row:1}}

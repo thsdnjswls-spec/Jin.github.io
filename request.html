@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>글 요청 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=3"></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="request.html">글 요청</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>이런 글 써 주세요</h1>
+<p>궁금한 주제를 남겨 주시면 Jin이 확인하고 글로 준비할게요.</p>
+<div data-guestbook="request">
+<section class="gb">
+<form><fieldset>
+<label><span>닉네임</span><input name="name" maxlength="10" required></label>
+<label><span>주제</span><select name="cat"><option>SQL</option><option>맛집</option><option>언어</option><option>여행</option><option>기타</option></select></label>
+<label><span>요청 내용</span><textarea name="text" maxlength="300" required placeholder="어떤 점이 궁금한지 적어 주세요."></textarea></label>
+<div class="count"></div>
+<button>요청 보내기</button>
+</fieldset></form>
+<p class="note" role="status"></p>
+<small>확인한 글만 공개돼요. 전화번호, 이메일 같은 개인정보는 적지 마세요.</small>
+</section>
+<section class="gb"><h2>요청 목록</h2><ul></ul></section>
+</div>
+</main>
+<script src="guestbook.js"></script>
+</body></html>
