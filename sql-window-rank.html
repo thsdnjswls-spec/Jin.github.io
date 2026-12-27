@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>윈도 함수로 순위 매기기 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2">
+<style>
+figure{margin:24px auto;max-width:440px;text-align:center}
+figcaption{font-size:15px}
+svg text{fill:var(--ink);font-size:15px;text-anchor:middle}
+svg .b{fill:var(--box);stroke:#8a90a3}
+svg .h{fill:var(--hi);stroke:#8a90a3}
+svg .on{fill:var(--hiink)}
+svg .l{fill:none;stroke:var(--ink);stroke-width:2}
+.left td{text-align:left}
+main{overflow-wrap:anywhere}
+table{overflow-wrap:normal}
+</style></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>SQL 여덟 번째 걸음: 윈도 함수로 순위 매기고 그룹별 1등 뽑기</h1>
+<p><strong>난이도: 중급</strong> (GROUP BY와 서브쿼리를 한 번쯤 써 봤고, 순위나 "그룹마다 몇 개씩"이 필요한 분)</p>
+<div class="card"><strong>이 글에서 배울 내용</strong><span>① ROW_NUMBER, RANK, DENSE_RANK가 동점을 다루는 차이<br>② PARTITION BY로 그룹마다 순위를 새로 매기는 법<br>③ 지점별 상위 2개, 손님별 최근 주문 1건을 정확히 뽑는 법</span></div>
+<p>카페 두 곳의 판매표를 받았어요. "지점마다 제일 많이 팔린 메뉴를 두 개씩 뽑아 주세요"라는 부탁을 받으면 어떻게 할까요? <code>ORDER BY</code>와 <code>LIMIT 2</code>로는 전체에서 두 개만 나와요. <a href="sql-group-by.html">GROUP BY</a>와 <code>MAX</code>를 쓰면 가장 큰 판매량은 알 수 있지만, 그게 어떤 메뉴인지는 바로 나오지 않고요.</p>
+<p>이럴 때 쓰는 것이 <strong>윈도 함수</strong>예요. 행을 합치지 않고, <strong>각 행이 관련된 행들 사이에서 어떤 위치인지 계산해 옆에 적어 주는 함수</strong>예요. 시험 성적표를 떠올려 보세요. 학생마다 점수가 그대로 있고 그 옆에 "반에서 3등"이라는 칸이 하나 더 있죠. 등수를 적었다고 다른 학생의 성적표가 사라지지는 않아요. 이런 때에 써요.</p>
+<ul>
+<li>판매량이나 점수로 순위표를 만들 때</li>
+<li>지점별, 분류별로 상위 몇 개씩 뽑을 때</li>
+<li>손님마다 가장 최근 기록 한 건만 남길 때</li>
+</ul>
+<h2>목차</h2>
+<ul>
+<li><a href="#s1">1. GROUP BY와 무엇이 다를까</a></li>
+<li><a href="#s2">2. ROW_NUMBER: 차례대로 번호 붙이기</a></li>
+<li><a href="#s3">3. 동점을 다루는 세 가지 방법</a></li>
+<li><a href="#s4">4. PARTITION BY: 그룹마다 새로 매기기</a></li>
+<li><a href="#s5">5. 실무형 1: 지점별 상위 2개 뽑기</a></li>
+<li><a href="#s6">6. 실무형 2: 손님별 최근 주문 1건</a></li>
+<li><a href="#s7">7. 실무형 3: 합계에 순위 붙이기</a></li>
+<li><a href="#s8">8. DB마다 다른 점</a></li>
+<li><a href="#s9">9. 자주 하는 실수</a></li>
+<li><a href="#s10">10. 실무 팁</a></li>
+<li><a href="#s11">11. 연습 문제</a></li>
+<li><a href="#s12">12. 핵심 요약</a></li>
+</ul>
+
+<h2>0. 준비: 연습용 데이터</h2>
+<p><code>qty</code>는 판매량이에요. 강남의 카페라떼와 녹차, 홍대의 아메리카노와 케이크가 <strong>동점</strong>이라는 점을 눈여겨봐 주세요. 샌드위치의 <code>NULL</code>은 0개가 아니라 "아직 집계 전"이라는 표시예요.</p>
+<h3>menu_sales (메뉴별 판매량)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>branch</th><th>menu</th><th>qty</th></tr></thead>
+<tbody><tr><td>1</td><td>강남</td><td>아메리카노</td><td>120</td></tr><tr><td>2</td><td>강남</td><td>카페라떼</td><td>90</td></tr><tr><td>3</td><td>강남</td><td>녹차</td><td>90</td></tr><tr><td>4</td><td>강남</td><td>케이크</td><td>60</td></tr><tr><td>5</td><td>홍대</td><td>아메리카노</td><td>80</td></tr><tr><td>6</td><td>홍대</td><td>카페라떼</td><td>110</td></tr><tr><td>7</td><td>홍대</td><td>녹차</td><td>40</td></tr><tr><td>8</td><td>홍대</td><td>케이크</td><td>80</td></tr><tr><td>9</td><td>홍대</td><td>샌드위치</td><td>NULL</td></tr></tbody>
+</table></div>
+<h3>orders (주문 기록)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>customer</th><th>ordered_on</th><th>menu</th><th>amount</th></tr></thead>
+<tbody><tr><td>1</td><td>민수</td><td>2026-12-01</td><td>아메리카노</td><td>4500</td></tr><tr><td>2</td><td>지영</td><td>2026-12-03</td><td>카페라떼</td><td>5000</td></tr><tr><td>3</td><td>민수</td><td>2026-12-10</td><td>케이크</td><td>6500</td></tr><tr><td>4</td><td>하늘</td><td>2026-12-11</td><td>녹차</td><td>5500</td></tr><tr><td>5</td><td>지영</td><td>2026-12-15</td><td>샌드위치</td><td>7000</td></tr><tr><td>6</td><td>지영</td><td>2026-12-15</td><td>아메리카노</td><td>4500</td></tr></tbody>
+</table></div>
+<details><summary>연습용 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE menu_sales (id INTEGER PRIMARY KEY, branch VARCHAR(20), menu VARCHAR(20), qty INTEGER);
+CREATE TABLE orders (id INTEGER PRIMARY KEY, customer VARCHAR(20), ordered_on DATE, menu VARCHAR(20), amount INTEGER);
+INSERT INTO menu_sales VALUES
+  (1,'강남','아메리카노',120), (2,'강남','카페라떼',90), (3,'강남','녹차',90),
+  (4,'강남','케이크',60), (5,'홍대','아메리카노',80), (6,'홍대','카페라떼',110),
+  (7,'홍대','녹차',40), (8,'홍대','케이크',80), (9,'홍대','샌드위치',NULL);
+INSERT INTO orders VALUES
+  (1,'민수','2026-12-01','아메리카노',4500), (2,'지영','2026-12-03','카페라떼',5000),
+  (3,'민수','2026-12-10','케이크',6500), (4,'하늘','2026-12-11','녹차',5500),
+  (5,'지영','2026-12-15','샌드위치',7000), (6,'지영','2026-12-15','아메리카노',4500);</code></pre></details>
+<p>이 글의 결과 표는 모두 SQLite 3.55.0에서 실행해 확인했어요. 다른 DB에서만 쓰는 문법에는 따로 표시해 둘게요.</p>
+
+<h2 id="s1">1. GROUP BY와 무엇이 다를까</h2>
+<p>둘 다 "그룹별로 계산"하지만 결과의 행 수가 달라요. GROUP BY는 그룹을 한 줄로 접고, 윈도 함수는 원래 줄을 그대로 둔 채 계산값만 붙여요.</p>
+<figure>
+<svg viewBox="0 0 360 250" width="100%" role="img" aria-label="행 네 개를 GROUP BY로 묶으면 그룹마다 한 행씩 두 행으로 줄고, 윈도 함수를 쓰면 네 행이 그대로 남고 옆에 순위 칸이 새로 붙는 모습">
+<text x="90" y="22">GROUP BY</text><text x="270" y="22">윈도 함수</text>
+<path class="l" d="M180 8V242" stroke-dasharray="5 5"/>
+<rect class="b" x="14" y="40" width="62" height="64"/><rect class="b" x="14" y="112" width="62" height="64"/>
+<path d="M14 72H76M14 144H76" stroke="#8a90a3"/>
+<text x="45" y="61">강남</text><text x="45" y="93">강남</text><text x="45" y="133">홍대</text><text x="45" y="165">홍대</text>
+<path class="l" d="M80 72H98M92 66L98 72L92 78M80 144H98M92 138L98 144L92 150"/>
+<rect class="h" x="104" y="56" width="62" height="32"/><rect class="h" x="104" y="128" width="62" height="32"/>
+<text class="on" x="135" y="77">강남</text><text class="on" x="135" y="149">홍대</text>
+<text x="90" y="208">4행이 2행으로</text><text x="90" y="230">접혀요</text>
+<rect class="b" x="206" y="40" width="66" height="64"/><rect class="b" x="206" y="112" width="66" height="64"/>
+<rect class="h" x="272" y="40" width="62" height="64"/><rect class="h" x="272" y="112" width="62" height="64"/>
+<path d="M206 72H334M206 144H334" stroke="#8a90a3"/>
+<text x="239" y="61">강남</text><text x="239" y="93">강남</text><text x="239" y="133">홍대</text><text x="239" y="165">홍대</text>
+<text class="on" x="303" y="61">1위</text><text class="on" x="303" y="93">2위</text><text class="on" x="303" y="133">1위</text><text class="on" x="303" y="165">2위</text>
+<text x="270" y="208">4행 그대로,</text><text x="270" y="230">칸이 하나 늘어요</text>
+</svg>
+<figcaption>그림 1. GROUP BY는 행을 접고, 윈도 함수는 칸을 붙여요</figcaption>
+</figure>
+<p>"윈도(window)"는 창문이라는 뜻이에요. 각 행이 창문 너머로 자기와 관련된 행들을 내다보며 계산한다고 생각하면 이름이 덜 낯설어요.</p>
+
+<h2 id="s2">2. ROW_NUMBER: 차례대로 번호 붙이기</h2>
+<p>가장 단순한 <code>ROW_NUMBER()</code>부터 볼게요. 강남 지점 메뉴에 판매량이 많은 순서로 번호를 붙여요.</p>
+<pre><code class="run">SELECT
+  menu,
+  qty,
+  ROW_NUMBER() OVER (ORDER BY qty DESC, id) AS rn
+FROM menu_sales
+WHERE branch = '강남'
+ORDER BY rn;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rn</th></tr></thead>
+<tbody><tr><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>녹차</td><td>90</td><td>3</td></tr><tr><td>케이크</td><td>60</td><td>4</td></tr></tbody>
+</table></div>
+<p>처음 보이는 단어는 <code>OVER</code>예요. "다음 기준으로 내다보며 계산해 줘"라는 뜻이고, 괄호 안에 그 기준을 적어요.</p>
+<ul>
+<li><strong>괄호 안의 ORDER BY</strong>는 <strong>번호를 매기는 순서</strong>예요. 여기서는 판매량이 많은 순서, 판매량이 같으면 <code>id</code>가 작은 순서예요.</li>
+<li><strong>맨 끝의 ORDER BY</strong>는 <strong>화면에 보여 주는 순서</strong>예요. 둘은 하는 일이 달라서 따로 적어야 해요.</li>
+</ul>
+<p>카페라떼와 녹차는 똑같이 90개인데 2번과 3번으로 갈렸어요. ROW_NUMBER는 동점이어도 번호를 반드시 다르게 줘요. 이때 누가 앞에 설지 정해 주는 <code>id</code> 같은 열을 <strong>동점 처리 기준</strong>이라고 부를게요.</p>
+
+<h2 id="s3">3. 동점을 다루는 세 가지 방법</h2>
+<p>"공동 2위"를 인정하고 싶다면 <code>RANK()</code>나 <code>DENSE_RANK()</code>를 써요. 세 함수를 나란히 놓으면 차이가 바로 보여요.</p>
+<pre><code class="run">SELECT
+  menu,
+  qty,
+  ROW_NUMBER() OVER (ORDER BY qty DESC, id) AS rn,
+  RANK()       OVER (ORDER BY qty DESC)     AS rnk,
+  DENSE_RANK() OVER (ORDER BY qty DESC)     AS dense_rnk
+FROM menu_sales
+WHERE branch = '강남'
+ORDER BY qty DESC, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rn</th><th>rnk</th><th>dense_rnk</th></tr></thead>
+<tbody><tr><td>아메리카노</td><td>120</td><td>1</td><td>1</td><td>1</td></tr><tr><td>카페라떼</td><td>90</td><td>2</td><td>2</td><td>2</td></tr><tr><td>녹차</td><td>90</td><td>3</td><td>2</td><td>2</td></tr><tr><td>케이크</td><td>60</td><td>4</td><td>4</td><td>3</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>ROW_NUMBER</strong>: 1, 2, 3, 4. 은행 번호표처럼 겹치는 번호가 없어요.</li>
+<li><strong>RANK</strong>: 1, 2, 2, 4. 운동 경기 순위와 같아요. 2위가 둘이면 3위를 건너뛰어요. 케이크 앞에 세 개가 있으니 4위예요.</li>
+<li><strong>DENSE_RANK</strong>: 1, 2, 2, 3. 건너뛰지 않아요. 케이크의 판매량은 120, 90 다음인 "세 번째로 큰 값"이에요.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 360 262" width="100%" role="img" aria-label="판매량 120, 90, 90, 60에 매긴 번호 비교. ROW_NUMBER는 1, 2, 3, 4. RANK는 1, 2, 2, 4로 3을 건너뛴다. DENSE_RANK는 1, 2, 2, 3으로 건너뛰지 않는다.">
+<text x="48" y="24">판매량</text><text x="138" y="16">ROW_</text><text x="138" y="34">NUMBER</text><text x="222" y="24">RANK</text><text x="308" y="16">DENSE_</text><text x="308" y="34">RANK</text>
+<rect class="b" x="8" y="46" width="80" height="34"/><rect class="h" x="8" y="86" width="80" height="34"/><rect class="h" x="8" y="126" width="80" height="34"/><rect class="b" x="8" y="166" width="80" height="34"/>
+<text x="48" y="68">120</text><text class="on" x="48" y="108">90</text><text class="on" x="48" y="148">90</text><text x="48" y="188">60</text>
+<circle class="b" cx="138" cy="63" r="16"/><circle class="b" cx="138" cy="103" r="16"/><circle class="b" cx="138" cy="143" r="16"/><circle class="b" cx="138" cy="183" r="16"/>
+<text x="138" y="68">1</text><text x="138" y="108">2</text><text x="138" y="148">3</text><text x="138" y="188">4</text>
+<circle class="b" cx="222" cy="63" r="16"/><rect class="h" x="206" y="87" width="32" height="72" rx="16"/><circle class="b" cx="222" cy="183" r="16"/>
+<text x="222" y="68">1</text><text class="on" x="222" y="108">2</text><text class="on" x="222" y="148">2</text><text x="222" y="188">4</text>
+<circle class="b" cx="308" cy="63" r="16"/><rect class="h" x="292" y="87" width="32" height="72" rx="16"/><circle class="b" cx="308" cy="183" r="16"/>
+<text x="308" y="68">1</text><text class="on" x="308" y="108">2</text><text class="on" x="308" y="148">2</text><text x="308" y="188">3</text>
+<text x="138" y="226">모두 달라요</text><text x="222" y="250">3을 건너뛰어요</text><text x="308" y="226">빈 번호 없음</text>
+</svg>
+<figcaption>그림 2. 노란 칸이 동점이에요. 동점 다음 번호를 비교해 보세요</figcaption>
+</figure>
+<p>어느 것이 더 좋은 함수는 아니에요. 부탁받은 문장을 보고 골라요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>이런 부탁이라면</th><th>쓸 함수</th></tr></thead>
+<tbody>
+<tr><td>동점이어도 딱 정해진 개수만</td><td>ROW_NUMBER</td></tr>
+<tr><td>공동 순위를 인정하는 일반적인 순위표</td><td>RANK</td></tr>
+<tr><td>값이 큰 순서로 몇 단계까지</td><td>DENSE_RANK</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="s4">4. PARTITION BY: 그룹마다 새로 매기기</h2>
+<p>이제 두 지점을 함께 보면서 순위는 지점마다 따로 매겨 볼게요. 괄호 안에 <code>PARTITION BY branch</code>를 넣어요. 파티션은 칸막이라는 뜻이에요. 지점 사이에 칸막이를 치고, 칸이 바뀔 때마다 1위부터 다시 시작해요.</p>
+<pre><code class="run">SELECT
+  branch,
+  menu,
+  qty,
+  RANK() OVER (PARTITION BY branch ORDER BY qty DESC) AS rnk
+FROM menu_sales
+WHERE qty IS NOT NULL
+ORDER BY branch, rnk, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>qty</th><th>rnk</th></tr></thead>
+<tbody><tr><td>강남</td><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>강남</td><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>강남</td><td>녹차</td><td>90</td><td>2</td></tr><tr><td>강남</td><td>케이크</td><td>60</td><td>4</td></tr><tr><td>홍대</td><td>카페라떼</td><td>110</td><td>1</td></tr><tr><td>홍대</td><td>아메리카노</td><td>80</td><td>2</td></tr><tr><td>홍대</td><td>케이크</td><td>80</td><td>2</td></tr><tr><td>홍대</td><td>녹차</td><td>40</td><td>4</td></tr></tbody>
+</table></div>
+<p>홍대의 카페라떼는 110개로 강남의 아메리카노보다 적지만, 홍대 안에서는 1위예요. PARTITION BY를 빼면 칸막이가 없으니 전체 행을 하나로 보고 순위를 매겨요.</p>
+<p><code>WHERE qty IS NOT NULL</code>로 집계 전인 샌드위치는 미리 뺐어요. WHERE에서 빠진 행은 순위 계산에도 들어가지 않아요. 빼지 않으면 무슨 일이 생기는지는 <a href="#s8">8번</a>에서 볼게요.</p>
+
+<h2 id="s5">5. 실무형 1: 지점별 상위 2개 뽑기</h2>
+<p>처음 부탁으로 돌아갈게요. 순위를 구했으니 2위까지만 남기면 돼요. 그런데 같은 쿼리의 WHERE에 바로 적으면 오류가 나요.</p>
+<pre><code class="err">SELECT branch, menu, qty
+FROM menu_sales
+WHERE RANK() OVER (PARTITION BY branch ORDER BY qty DESC) &lt;= 2;</code></pre>
+<p>SQLite 오류 메시지: <code class="msg">misuse of window function RANK()</code></p>
+<p>이유는 처리 순서에 있어요. 쿼리는 적힌 순서가 아니라 아래 순서로 처리된다고 생각하면 돼요. WHERE가 행을 고르는 시점에는 <strong>순위가 아직 없어요</strong>.</p>
+<figure>
+<svg viewBox="0 0 360 330" width="100%" role="img" aria-label="쿼리의 처리 순서. FROM과 WHERE, 그다음 GROUP BY와 HAVING, 그다음 윈도 함수로 순위 계산, 그다음 ORDER BY, 마지막으로 LIMIT. 순위는 세 번째 단계에서 생기므로 앞 단계인 WHERE에서는 쓸 수 없다.">
+<rect class="b" x="20" y="10" width="190" height="42" rx="10"/><text x="115" y="36">① FROM, WHERE</text>
+<rect class="b" x="20" y="76" width="190" height="42" rx="10"/><text x="115" y="102">② GROUP BY, HAVING</text>
+<rect class="h" x="20" y="142" width="190" height="42" rx="10"/><text class="on" x="115" y="168" font-weight="bold">③ 윈도 함수 계산</text>
+<rect class="b" x="20" y="208" width="190" height="42" rx="10"/><text x="115" y="234">④ ORDER BY</text>
+<rect class="b" x="20" y="274" width="190" height="42" rx="10"/><text x="115" y="300">⑤ LIMIT</text>
+<path class="l" d="M115 52V74M109 67L115 74L121 67M115 118V140M109 133L115 140L121 133M115 184V206M109 199L115 206L121 199M115 250V272M109 265L115 272L121 265"/>
+<path class="l" d="M222 14H230V114H222"/><text x="292" y="60">순위가</text><text x="292" y="80">아직 없어요</text>
+<path class="l" d="M222 146H230V312H222"/><text x="292" y="224">순위를</text><text x="292" y="244">쓸 수 있어요</text>
+</svg>
+<figcaption>그림 3. 순위는 ③에서 태어나요. 그래서 ①의 WHERE는 순위를 몰라요</figcaption>
+</figure>
+<p>해결 방법은 두 단계로 나누는 거예요. 안쪽 쿼리에서 순위를 다 매기고, <strong>바깥 쿼리에서 거르면</strong> 돼요. <a href="sql-subquery.html#s5">WITH</a>를 쓰면 단계가 잘 보여요.</p>
+<pre><code class="run">WITH ranked AS (
+  SELECT
+    id, branch, menu, qty,
+    RANK() OVER (PARTITION BY branch ORDER BY qty DESC) AS rnk
+  FROM menu_sales
+  WHERE qty IS NOT NULL
+)
+SELECT branch, menu, qty, rnk
+FROM ranked
+WHERE rnk &lt;= 2
+ORDER BY branch, rnk, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>qty</th><th>rnk</th></tr></thead>
+<tbody><tr><td>강남</td><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>강남</td><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>강남</td><td>녹차</td><td>90</td><td>2</td></tr><tr><td>홍대</td><td>카페라떼</td><td>110</td><td>1</td></tr><tr><td>홍대</td><td>아메리카노</td><td>80</td><td>2</td></tr><tr><td>홍대</td><td>케이크</td><td>80</td><td>2</td></tr></tbody>
+</table></div>
+<p>"2위까지"를 뽑았더니 지점마다 <strong>세 개</strong>가 나왔어요. 공동 2위가 있으니 RANK로는 이게 맞아요. 만약 진열대 자리가 두 칸뿐이라 꼭 두 개여야 한다면 ROW_NUMBER로 바꾸고 동점 처리 기준을 적어요.</p>
+<pre><code class="run">WITH ranked AS (
+  SELECT
+    branch, menu, qty,
+    ROW_NUMBER() OVER (PARTITION BY branch ORDER BY qty DESC, id) AS rn
+  FROM menu_sales
+  WHERE qty IS NOT NULL
+)
+SELECT branch, menu, qty, rn
+FROM ranked
+WHERE rn &lt;= 2
+ORDER BY branch, rn;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>qty</th><th>rn</th></tr></thead>
+<tbody><tr><td>강남</td><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>강남</td><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>홍대</td><td>카페라떼</td><td>110</td><td>1</td></tr><tr><td>홍대</td><td>아메리카노</td><td>80</td><td>2</td></tr></tbody>
+</table></div>
+<p>강남의 녹차와 홍대의 케이크는 동점인데도 빠졌어요. 오류가 아니라 우리가 "id가 작은 쪽"을 고르기로 했기 때문이에요. 보고서라면 이 기준을 함께 적어 주는 게 좋아요.</p>
+
+<h2 id="s6">6. 실무형 2: 손님별 최근 주문 1건</h2>
+<p>"손님마다 마지막으로 주문한 메뉴와 금액을 알려 주세요." 이것도 결국 그룹별 1등 뽑기예요. 판매량 대신 <strong>날짜가 늦은 순서</strong>로 번호를 매기고 1번만 남겨요.</p>
+<pre><code class="run">WITH numbered AS (
+  SELECT
+    id, customer, ordered_on, menu, amount,
+    ROW_NUMBER() OVER (
+      PARTITION BY customer
+      ORDER BY ordered_on DESC, id DESC
+    ) AS rn
+  FROM orders
+)
+SELECT customer, ordered_on, menu, amount
+FROM numbered
+WHERE rn = 1
+ORDER BY customer;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>customer</th><th>ordered_on</th><th>menu</th><th>amount</th></tr></thead>
+<tbody><tr><td>민수</td><td>2026-12-10</td><td>케이크</td><td>6500</td></tr><tr><td>지영</td><td>2026-12-15</td><td>아메리카노</td><td>4500</td></tr><tr><td>하늘</td><td>2026-12-11</td><td>녹차</td><td>5500</td></tr></tbody>
+</table></div>
+<p>지영은 12월 15일에 두 번 주문했어요. 날짜만으로는 어느 쪽이 마지막인지 알 수 없어서 <code>id DESC</code>를 덧붙였어요. 이 표에서는 나중 주문일수록 id가 크다고 약속했기 때문에 쓸 수 있는 방법이에요. 실제 표에 주문 시각이 있다면 시각을 먼저 쓰고 id는 마지막 기준으로 두세요.</p>
+<p>GROUP BY로 <code>MAX(ordered_on)</code>을 구하면 마지막 날짜는 나오지만, 그날의 메뉴와 금액을 가져오려면 원래 표와 다시 연결해야 해요. ROW_NUMBER는 행을 통째로 남겨서 이 과정이 필요 없어요.</p>
+
+<h2 id="s7">7. 실무형 3: 합계에 순위 붙이기</h2>
+<p>그림 3을 다시 보면 윈도 함수는 GROUP BY <strong>다음</strong>이에요. 그래서 손님별로 합계를 낸 뒤, 그 합계에 순위를 매길 수 있어요.</p>
+<pre><code class="run">SELECT
+  customer,
+  SUM(amount) AS total,
+  RANK() OVER (ORDER BY SUM(amount) DESC) AS rnk
+FROM orders
+GROUP BY customer
+ORDER BY rnk, customer;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>customer</th><th>total</th><th>rnk</th></tr></thead>
+<tbody><tr><td>지영</td><td>16500</td><td>1</td></tr><tr><td>민수</td><td>11000</td><td>2</td></tr><tr><td>하늘</td><td>5500</td><td>3</td></tr></tbody>
+</table></div>
+<p>① GROUP BY가 주문 여섯 건을 손님 세 명으로 접고 → ② <code>SUM(amount)</code>가 정해진 다음 → ③ RANK가 그 세 줄을 비교해요. OVER 안에는 별칭(열에 붙이는 별명) <code>total</code> 대신 <code>SUM(amount)</code>를 그대로 적었어요.</p>
+
+<h2 id="s8">8. DB마다 다른 점</h2>
+<p>세 함수의 이름과 뜻은 다섯 DB의 문서에서 모두 같아요. 조심할 차이는 <code>NULL</code>의 자리와 순위를 거르는 문법이에요. SQLite 말고는 <strong>공식 문서로만 확인하고 실행해 보지는 않은 내용</strong>이에요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>DB</th><th>ORDER BY qty DESC일 때 NULL</th><th>QUALIFY</th><th>OVER 안에 ORDER BY가 없으면</th></tr></thead>
+<tbody>
+<tr><td>SQLite (3.25부터)</td><td>맨 뒤</td><td>문법에 없음</td><td>오류 없이 실행돼요</td></tr>
+<tr><td>MySQL (8.0부터)</td><td>맨 뒤</td><td>문법에 없음</td><td>ROW_NUMBER는 번호가 그때그때 다를 수 있고, RANK는 모두 동점</td></tr>
+<tr><td>PostgreSQL</td><td><strong>맨 앞</strong></td><td>문법에 없음</td><td>순위는 정렬 기준에 달려 있다고 설명해요</td></tr>
+<tr><td>Oracle</td><td><strong>맨 앞</strong></td><td>26ai 문서에 있음</td><td>필수인지 문서에서 확인하지 못했어요</td></tr>
+<tr><td>SQL Server</td><td>맨 뒤</td><td>Microsoft Fabric용으로만 안내</td><td>ORDER BY가 필수</td></tr>
+</tbody>
+</table></div>
+<p><strong>NULL이 1위가 되는 일</strong>이 실제로 가장 위험해요. PostgreSQL과 Oracle은 기본적으로 NULL을 가장 큰 값처럼 정렬해서, 큰 순서로 세우면 집계 전인 샌드위치가 홍대 1위가 돼요. 순위에서 빼려면 4번처럼 WHERE로 거르고, 목록에는 남기고 싶다면 <a href="sql-case.html">CASE</a>로 자리를 정해 주세요. DB마다 다른 기본 규칙에 기대지 않는 방식이에요.</p>
+<pre><code class="run">SELECT
+  menu,
+  qty,
+  RANK() OVER (
+    ORDER BY CASE WHEN qty IS NULL THEN 1 ELSE 0 END, qty DESC
+  ) AS rnk
+FROM menu_sales
+WHERE branch = '홍대'
+ORDER BY rnk, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rnk</th></tr></thead>
+<tbody><tr><td>카페라떼</td><td>110</td><td>1</td></tr><tr><td>아메리카노</td><td>80</td><td>2</td></tr><tr><td>케이크</td><td>80</td><td>2</td></tr><tr><td>녹차</td><td>40</td><td>4</td></tr><tr><td>샌드위치</td><td>NULL</td><td>5</td></tr></tbody>
+</table></div>
+<p>값이 있는 행은 0, NULL은 1이 되어 NULL이 늘 뒤로 가요. SQLite, PostgreSQL, Oracle에서는 <code>ORDER BY qty DESC NULLS LAST</code>라고 짧게 적을 수도 있어요.</p>
+<p><code>QUALIFY</code>는 윈도 함수의 결과를 거르는 전용 문법이에요. GROUP BY에 HAVING이 있는 것과 비슷해요. Oracle 26ai 문서에 따르면 5번 예제를 아래처럼 한 단계로 쓸 수 있어요. <strong>실행해 보지 않은 문법</strong>이고, SQLite에서는 오류가 나요.</p>
+<pre><code class="other-db">SELECT branch, menu, qty
+FROM menu_sales
+WHERE qty IS NOT NULL
+QUALIFY RANK() OVER (PARTITION BY branch ORDER BY qty DESC) &lt;= 2;</code></pre>
+
+<h2 id="s9">9. 자주 하는 실수</h2>
+<h3>실수 1. 별칭으로 바로 거르기</h3>
+<p>함수 대신 별칭을 적어도 마찬가지예요. WHERE 시점에는 순위가 없다는 사실이 바뀌지 않으니까요.</p>
+<pre><code class="err">SELECT menu, ROW_NUMBER() OVER (ORDER BY qty DESC, id) AS rn
+FROM menu_sales
+WHERE rn &lt;= 3;</code></pre>
+<p>SQLite 오류 메시지: <code class="msg">misuse of aliased window function rn</code></p>
+<p>5번처럼 한 겹 감싸면 돼요. WITH 대신 FROM 안에 서브쿼리를 넣어도 같아요.</p>
+<pre><code class="run">SELECT branch, menu, rn
+FROM (
+  SELECT branch, menu, ROW_NUMBER() OVER (ORDER BY qty DESC, id) AS rn
+  FROM menu_sales
+  WHERE qty IS NOT NULL
+) t
+WHERE rn &lt;= 3
+ORDER BY rn;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>rn</th></tr></thead>
+<tbody><tr><td>강남</td><td>아메리카노</td><td>1</td></tr><tr><td>홍대</td><td>카페라떼</td><td>2</td></tr><tr><td>강남</td><td>카페라떼</td><td>3</td></tr></tbody>
+</table></div>
+<h3>실수 2. RANK에 동점 처리 기준까지 넣기</h3>
+<p>ROW_NUMBER에서 쓰던 습관대로 <code>id</code>를 붙인 <strong>잘못된</strong> 쿼리예요. 오류가 없어서 알아채기 어려워요.</p>
+<pre><code class="run">SELECT menu, qty, RANK() OVER (ORDER BY qty DESC, id) AS rnk
+FROM menu_sales
+WHERE branch = '강남'
+ORDER BY rnk;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rnk</th></tr></thead>
+<tbody><tr><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>녹차</td><td>90</td><td>3</td></tr><tr><td>케이크</td><td>60</td><td>4</td></tr></tbody>
+</table></div>
+<p>공동 2위가 사라졌어요. RANK는 ORDER BY에 적은 값이 <strong>모두 같아야</strong> 동점으로 봐요. id는 전부 다르니 동점이 생길 수 없어요. 순위의 기준만 남기고, 보여 주는 순서는 맨 끝 ORDER BY에 맡겨요.</p>
+<pre><code class="run">SELECT menu, qty, RANK() OVER (ORDER BY qty DESC) AS rnk
+FROM menu_sales
+WHERE branch = '강남'
+ORDER BY rnk, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rnk</th></tr></thead>
+<tbody><tr><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>녹차</td><td>90</td><td>2</td></tr><tr><td>케이크</td><td>60</td><td>4</td></tr></tbody>
+</table></div>
+<h3>실수 3. ROW_NUMBER에 동점 처리 기준을 빼먹기</h3>
+<p>이번에는 반대예요. <code>ROW_NUMBER() OVER (ORDER BY qty DESC)</code>라고만 적으면 90개로 같은 카페라떼와 녹차 중 누가 2번이 될지 정해져 있지 않아요. 오늘은 카페라떼, 내일은 녹차가 나와도 DB는 잘못이 없어요. 겹치지 않는 열(보통 고유 번호)을 마지막에 붙여 주세요.</p>
+<pre><code class="run">SELECT menu, qty, ROW_NUMBER() OVER (ORDER BY qty DESC, id) AS rn
+FROM menu_sales
+WHERE branch = '강남'
+ORDER BY rn;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>menu</th><th>qty</th><th>rn</th></tr></thead>
+<tbody><tr><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>카페라떼</td><td>90</td><td>2</td></tr><tr><td>녹차</td><td>90</td><td>3</td></tr><tr><td>케이크</td><td>60</td><td>4</td></tr></tbody>
+</table></div>
+<h3>실수 4. 맨 끝 ORDER BY를 생략하기</h3>
+<p>OVER 안에 순서를 적었으니 결과도 그 순서로 나올 거라 믿기 쉬워요. 우연히 그렇게 나올 때도 많고요. 하지만 OVER 안의 ORDER BY는 번호를 매기는 순서일 뿐이에요. 보여 주는 순서가 중요하면 이 글의 예제처럼 맨 끝에 <code>ORDER BY rn</code>을 꼭 적어요.</p>
+
+<h2 id="s10">10. 실무 팁</h2>
+<ul>
+<li><strong>순위 열의 별칭으로 rank를 쓰지 마세요.</strong> MySQL에서는 <code>RANK</code>, <code>DENSE_RANK</code>, <code>ROW_NUMBER</code>가 예약어(DB가 문법용으로 맡아 둔 단어)라서 백틱(`) 같은 기호로 감싸지 않으면 별칭으로 쓸 수 없어요. 이 글처럼 <code>rnk</code>, <code>rn</code>으로 줄이면 편해요.</li>
+<li><strong>안쪽 쿼리만 먼저 실행해 보세요.</strong> 거르기 전에 번호가 맞게 붙었는지, 동점이 어떻게 됐는지 눈으로 확인하면 실수가 크게 줄어요.</li>
+<li><strong>"상위 2개"라는 부탁에는 동점이면 어떻게 할지 되물어 보세요.</strong> 답에 따라 RANK와 ROW_NUMBER가 갈리고, 결과의 행 수도 달라져요.</li>
+<li><strong>느리다면 정렬을 살펴보세요.</strong> 번호를 매기려면 행을 순서대로 세워야 해요. 5번의 ROW_NUMBER 예제를 <code>EXPLAIN QUERY PLAN</code>(SQLite가 쿼리를 처리하는 계획을 보여 주는 명령)으로 보니, 순위를 매기기 위한 정렬 단계 <code>USE TEMP B-TREE FOR ORDER BY</code>가 있었어요. <code>(branch, qty DESC, id)</code> 순서로 인덱스(빨리 찾기 위한 색인)를 만들자 순위용 정렬이 사라졌어요. 실행 계획은 버전과 데이터에 따라 달라질 수 있어요.</li>
+<li><strong>그룹별이 아니라 전체 상위 몇 개라면</strong> ORDER BY와 LIMIT만으로 충분해요. 다만 LIMIT은 동점을 헤아리지 않고 정해진 개수에서 자른다는 점만 기억하세요.</li>
+</ul>
+
+<h2 id="s11">11. 연습 문제</h2>
+<p><strong>1.</strong> 지점마다 <strong>가장 적게 팔린 메뉴</strong>를 조회하세요. 공동 꼴찌가 있으면 모두 보여 주고, 집계 전인 메뉴는 빼요.</p>
+<details><summary>정답 보기</summary><pre><code class="run">WITH ranked AS (
+  SELECT
+    id, branch, menu, qty,
+    RANK() OVER (PARTITION BY branch ORDER BY qty) AS rnk
+  FROM menu_sales
+  WHERE qty IS NOT NULL
+)
+SELECT branch, menu, qty
+FROM ranked
+WHERE rnk = 1
+ORDER BY branch, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>qty</th></tr></thead>
+<tbody><tr><td>강남</td><td>케이크</td><td>60</td></tr><tr><td>홍대</td><td>녹차</td><td>40</td></tr></tbody>
+</table></div><p>작은 값부터 세우면 꼴찌가 1위가 돼요. <code>WHERE qty IS NOT NULL</code>을 빼면 NULL을 가장 작게 보는 SQLite에서는 홍대의 답이 샌드위치로 바뀌어요.</p></details>
+<p><strong>2.</strong> 손님마다 <strong>첫 주문</strong>의 날짜와 메뉴를 조회하세요. 같은 날이면 id가 작은 쪽이 먼저예요.</p>
+<details><summary>정답 보기</summary><pre><code class="run">WITH numbered AS (
+  SELECT
+    customer, ordered_on, menu,
+    ROW_NUMBER() OVER (
+      PARTITION BY customer
+      ORDER BY ordered_on, id
+    ) AS rn
+  FROM orders
+)
+SELECT customer, ordered_on, menu
+FROM numbered
+WHERE rn = 1
+ORDER BY customer;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>customer</th><th>ordered_on</th><th>menu</th></tr></thead>
+<tbody><tr><td>민수</td><td>2026-12-01</td><td>아메리카노</td></tr><tr><td>지영</td><td>2026-12-03</td><td>카페라떼</td></tr><tr><td>하늘</td><td>2026-12-11</td><td>녹차</td></tr></tbody>
+</table></div><p>6번 예제에서 두 정렬 기준의 방향만 바꿨어요. 하늘은 주문이 한 건이라 첫 주문이 곧 마지막 주문이에요.</p></details>
+<p><strong>3.</strong> 지점 구분 없이, 판매량이 <strong>큰 값부터 네 단계</strong>에 드는 메뉴를 모두 조회하세요. RANK로 풀면 몇 행이 나올지도 예상해 보세요.</p>
+<details><summary>정답 보기</summary><pre><code class="run">WITH ranked AS (
+  SELECT
+    id, branch, menu, qty,
+    DENSE_RANK() OVER (ORDER BY qty DESC) AS dense_rnk
+  FROM menu_sales
+  WHERE qty IS NOT NULL
+)
+SELECT branch, menu, qty, dense_rnk
+FROM ranked
+WHERE dense_rnk &lt;= 4
+ORDER BY dense_rnk, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>menu</th><th>qty</th><th>dense_rnk</th></tr></thead>
+<tbody><tr><td>강남</td><td>아메리카노</td><td>120</td><td>1</td></tr><tr><td>홍대</td><td>카페라떼</td><td>110</td><td>2</td></tr><tr><td>강남</td><td>카페라떼</td><td>90</td><td>3</td></tr><tr><td>강남</td><td>녹차</td><td>90</td><td>3</td></tr><tr><td>홍대</td><td>아메리카노</td><td>80</td><td>4</td></tr><tr><td>홍대</td><td>케이크</td><td>80</td><td>4</td></tr></tbody>
+</table></div><p>서로 다른 값이 120, 110, 90, 80이라 여섯 행이 나와요. RANK로 바꾸면 공동 3위 다음이 5위라서 80개짜리 두 행이 빠지고 네 행만 남아요.</p></details>
+<p><strong>4.</strong> 지점별 <strong>총판매량</strong>을 구하고, 많은 지점부터 순위를 붙이세요.</p>
+<details><summary>정답 보기</summary><pre><code class="run">SELECT
+  branch,
+  SUM(qty) AS total,
+  RANK() OVER (ORDER BY SUM(qty) DESC) AS rnk
+FROM menu_sales
+GROUP BY branch
+ORDER BY rnk, branch;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>total</th><th>rnk</th></tr></thead>
+<tbody><tr><td>강남</td><td>360</td><td>1</td></tr><tr><td>홍대</td><td>310</td><td>2</td></tr></tbody>
+</table></div><p>SUM은 NULL을 건너뛰고 더해서 샌드위치가 있어도 합계가 나와요. 여기서는 지점끼리 비교하니 PARTITION BY가 필요 없어요. <code>PARTITION BY branch</code>를 넣으면 지점마다 한 줄뿐이라 모두 1위가 돼요.</p></details>
+
+<h2 id="s12">12. 핵심 요약</h2>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>함수</th><th>120, 90, 90, 60이면</th><th>동점 처리 기준</th></tr></thead>
+<tbody>
+<tr><td>ROW_NUMBER</td><td>1, 2, 3, 4</td><td>꼭 넣어요</td></tr>
+<tr><td>RANK</td><td>1, 2, 2, 4</td><td>넣지 않아요</td></tr>
+<tr><td>DENSE_RANK</td><td>1, 2, 2, 3</td><td>넣지 않아요</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>PARTITION BY</code>는 칸막이, OVER 안의 <code>ORDER BY</code>는 순위의 기준이에요.</li>
+<li>순위로 거르려면 안쪽에서 매기고 바깥쪽에서 걸러요.</li>
+<li>NULL이 있는 열은 먼저 빼거나 자리를 직접 정해 줘요.</li>
+<li>보여 주는 순서는 맨 끝 <code>ORDER BY</code>가 정해요.</li>
+</ul>
+<h2>참고한 공식 문서</h2>
+<ul>
+<li><a href="https://sqlite.org/windowfunctions.html">SQLite: Window Functions</a></li>
+<li><a href="https://www.sqlite.org/lang_select.html">SQLite: SELECT (ORDER BY와 NULL)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-function-descriptions.html">MySQL 8.4: Window Function Descriptions</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-functions-usage.html">MySQL 8.4: Window Function Concepts and Syntax</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/select.html">MySQL 8.4: SELECT Statement</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/keywords.html">MySQL 8.4: Keywords and Reserved Words</a></li>
+<li><a href="https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-2.html">MySQL 8.0.2 변경 사항</a></li>
+<li><a href="https://www.postgresql.org/docs/current/tutorial-window.html">PostgreSQL: Window Functions (튜토리얼)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-window.html">PostgreSQL: Window Functions (함수 설명)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/queries-order.html">PostgreSQL: Sorting Rows (ORDER BY)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/sql-select.html">PostgreSQL: SELECT</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Analytic-Functions.html">Oracle 26ai: Analytic Functions</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/ROW_NUMBER.html">Oracle 19c: ROW_NUMBER</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/row-number-transact-sql?view=sql-server-ver17">SQL Server: ROW_NUMBER</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/rank-transact-sql?view=sql-server-ver17">SQL Server: RANK</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-order-by-clause-transact-sql?view=sql-server-ver17">SQL Server: ORDER BY</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-qualify-clause-transact-sql?view=fabric">Microsoft Fabric: QUALIFY</a></li>
+</ul>
+<p>순위가 필요할 때는 "누구끼리 비교할까, 무엇으로 줄 세울까, 동점은 어떻게 할까?" 세 가지만 먼저 정해 보세요. 그 답이 차례로 PARTITION BY, ORDER BY, 그리고 함수 이름이 돼요. 읽어 주셔서 고마워요!</p>
+</main></body></html>
