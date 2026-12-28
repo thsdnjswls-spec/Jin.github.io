@@ -1,5 +1,6 @@
 // 새 글은 목록 맨 위에 한 덩어리를 추가하세요. cat: sql, it, life, history, science
 window.POSTS = [
+  {cat:"sql", date:"2026-12-29", url:"sql-like.html", title:"SQL 아홉 번째 걸음: LIKE로 글자 일부만 알아도 찾기", desc:"%와 _로 단어 찾기, 10%처럼 기호가 든 글자 찾기, NULL과 대소문자 함정까지 그림으로 정리했어요."},
   {cat:"sql", date:"2026-12-28", url:"sql-window-rank.html", title:"SQL 여덟 번째 걸음: 윈도 함수로 순위 매기고 그룹별 1등 뽑기", desc:"ROW_NUMBER, RANK, DENSE_RANK의 차이와 그룹별 상위 몇 개, 최근 기록 한 건 뽑는 법을 그림으로 정리했어요."},
   {cat:"sql", date:"2026-12-27", url:"sql-union.html", title:"SQL 일곱 번째 걸음: UNION으로 두 결과를 위아래로 합치기", desc:"UNION과 UNION ALL의 차이, INTERSECT와 EXCEPT, 합계가 틀어지는 실수까지 그림으로 정리했어요."},
   {cat:"sql", date:"2026-12-26", url:"sql-case.html", title:"SQL 여섯 번째 걸음: CASE로 조건에 따라 다르게 보여 주기", desc:"점수에 등급 붙이기, 조건별 개수 세기, 원하는 순서로 정렬하기."},
