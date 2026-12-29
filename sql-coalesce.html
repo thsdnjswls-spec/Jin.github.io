@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COALESCE와 NULLIF로 빈 값 다루기 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2">
+<style>
+figure{margin:24px auto;max-width:440px;text-align:center}
+figcaption{font-size:15px}
+svg text{fill:var(--ink);font-size:15px;text-anchor:middle}
+svg .b{fill:var(--box);stroke:#8a90a3}
+svg .h{fill:var(--hi);stroke:#8a90a3}
+svg .d{fill:var(--box);stroke:#8a90a3;stroke-dasharray:4 3}
+svg text.on{fill:var(--hiink)}
+svg .l{fill:none;stroke:var(--ink);stroke-width:2}
+.left td{text-align:left}
+main{overflow-wrap:anywhere}
+table{overflow-wrap:normal}
+</style></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>SQL 열 번째 걸음: COALESCE와 NULLIF로 빈 값 다루기</h1>
+<p><strong>난이도: 초급</strong> (SELECT, GROUP BY, LEFT JOIN을 써 봤고, 계산 결과가 자꾸 비어 나와서 당황한 적이 있는 분)</p>
+<div class="card"><strong>이 글에서 배울 내용</strong><span>① 빈 칸을 원하는 값으로 채우는 <code>COALESCE</code><br>② 거꾸로, 의미 없는 값을 빈 칸으로 되돌리는 <code>NULLIF</code><br>③ 합계와 평균, 비율이 조용히 틀어지는 이유와 바로잡는 법</span></div>
+<p>친구에게 연락할 때를 떠올려 보세요. 휴대폰으로 걸어 보고, 번호가 없으면 집 전화, 그것도 없으면 이메일을 쓰죠. <strong>앞에서부터 보다가 처음으로 쓸 수 있는 것</strong>을 고르는 거예요. SQL에서 이 일을 하는 것이 <code>COALESCE</code>(코얼레스)예요.</p>
+<p><code>NULL</code>은 0이나 빈 글자가 아니라 "값이 없거나 모름"이라는 표시예요. 빈 칸을 찾는 <code>IS NULL</code>은 앞선 글에서 써 봤으니, 이번에는 한 걸음 더 나아가 <strong>빈 칸이 섞인 채로 제대로 계산하고 보여 주는 법</strong>을 다뤄요. 이런 때에 필요해요.</p>
+<ul>
+<li>할인액이 비어 있는 주문까지 포함해 결제 금액을 구할 때</li>
+<li>화면이나 보고서의 빈 칸에 "없음" 같은 안내를 넣을 때</li>
+<li>방문자가 0명인 날에도 구매율 계산이 멈추지 않게 할 때</li>
+</ul>
+<h2>목차</h2>
+<ul>
+<li><a href="#s1">1. 빈 칸 하나가 계산을 통째로 비워요</a></li>
+<li><a href="#s2">2. COALESCE: 빈 칸 채우기</a></li>
+<li><a href="#s3">3. 후보를 여러 개 줄 세우기</a></li>
+<li><a href="#s4">4. NULLIF: 거꾸로 빈 칸 만들기</a></li>
+<li><a href="#s5">5. 실무형 1: 0으로 나누지 않고 비율 구하기</a></li>
+<li><a href="#s6">6. 실무형 2: 주문이 없는 고객까지 합계 내기</a></li>
+<li><a href="#s7">7. 평균은 채우기 전에 한 번 더 생각하기</a></li>
+<li><a href="#s8">8. DB마다 다른 점</a></li>
+<li><a href="#s9">9. 자주 하는 실수</a></li>
+<li><a href="#s10">10. 실무 팁</a></li>
+<li><a href="#s11">11. 연습 문제</a></li>
+<li><a href="#s12">12. 핵심 요약</a></li>
+</ul>
+
+<h2>0. 준비: 연습용 데이터</h2>
+<p>작은 온라인 가게의 고객표와 주문표예요. 준호의 <code>mobile</code>은 NULL이 아니라 <strong>글자 수가 0인 빈 글자</strong>(<code>''</code>)예요. 입력 화면에서 아무것도 안 쓰고 저장하면 생기곤 하는 값인데, 4번에서 중요한 역할을 해요.</p>
+<h3>customers (고객)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>name</th><th>mobile</th><th>home_tel</th><th>email</th></tr></thead>
+<tbody><tr><td>1</td><td>민수</td><td>010-0000-0001</td><td>NULL</td><td>minsu@example.com</td></tr><tr><td>2</td><td>지영</td><td>NULL</td><td>02-000-0002</td><td>jiyoung@example.com</td></tr><tr><td>3</td><td>하늘</td><td>NULL</td><td>NULL</td><td>haneul@example.com</td></tr><tr><td>4</td><td>준호</td><td>'' (빈 글자)</td><td>02-000-0004</td><td>NULL</td></tr><tr><td>5</td><td>서연</td><td>NULL</td><td>NULL</td><td>NULL</td></tr></tbody>
+</table></div>
+<h3>orders (주문)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>customer_id</th><th>price</th><th>discount</th><th>rating</th></tr></thead>
+<tbody><tr><td>1</td><td>1</td><td>12000</td><td>2000</td><td>5</td></tr><tr><td>2</td><td>1</td><td>8000</td><td>NULL</td><td>NULL</td></tr><tr><td>3</td><td>2</td><td>15000</td><td>3000</td><td>4</td></tr><tr><td>4</td><td>3</td><td>9000</td><td>0</td><td>NULL</td></tr><tr><td>5</td><td>4</td><td>20000</td><td>NULL</td><td>3</td></tr></tbody>
+</table></div>
+<p><code>price</code>는 정가, <code>discount</code>는 할인액(원)이에요. 이 가게에서 discount가 NULL이면 "쿠폰을 쓰지 않았음", <code>rating</code>(별점)이 NULL이면 "아직 평가하지 않음"이라고 약속할게요. 이 <strong>약속이 무엇인지</strong>가 이 글 내내 중요해요.</p>
+<details><summary>연습용 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE customers (id INTEGER PRIMARY KEY, name VARCHAR(20), mobile VARCHAR(20), home_tel VARCHAR(20), email VARCHAR(50));
+INSERT INTO customers VALUES
+  (1,'민수','010-0000-0001',NULL,'minsu@example.com'),
+  (2,'지영',NULL,'02-000-0002','jiyoung@example.com'),
+  (3,'하늘',NULL,NULL,'haneul@example.com'),
+  (4,'준호','','02-000-0004',NULL),
+  (5,'서연',NULL,NULL,NULL);
+CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, price INTEGER, discount INTEGER, rating INTEGER);
+INSERT INTO orders VALUES
+  (1,1,12000,2000,5), (2,1,8000,NULL,NULL), (3,2,15000,3000,4),
+  (4,3,9000,0,NULL), (5,4,20000,NULL,3);</code></pre></details>
+<p>이 글의 결과 표는 모두 SQLite 3.55.0에서 실행해 확인했어요. 다른 DB에서만 쓰는 문법에는 따로 표시해 둘게요.</p>
+
+<h2 id="s1">1. 빈 칸 하나가 계산을 통째로 비워요</h2>
+<p>주문마다 실제로 낸 금액을 구해 볼게요. 정가에서 할인액을 빼면 되겠죠?</p>
+<pre><code class="run">SELECT id, price, discount,
+  price - discount AS paid
+FROM orders
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>price</th><th>discount</th><th>paid</th></tr></thead>
+<tbody><tr><td>1</td><td>12000</td><td>2000</td><td>10000</td></tr><tr><td>2</td><td>8000</td><td>NULL</td><td>NULL</td></tr><tr><td>3</td><td>15000</td><td>3000</td><td>12000</td></tr><tr><td>4</td><td>9000</td><td>0</td><td>9000</td></tr><tr><td>5</td><td>20000</td><td>NULL</td><td>NULL</td></tr></tbody>
+</table></div>
+<p>2번과 5번 주문의 금액이 사라졌어요. 할인을 안 받았으니 정가 그대로여야 하는데 말이에요. 오류도 나지 않아서 더 알아차리기 어려워요.</p>
+<figure>
+<svg viewBox="0 0 360 178" width="100%" role="img" aria-label="12000 빼기 2000은 10000이지만, 8000 빼기 NULL은 NULL이 되는 모습">
+<text x="50" y="22">price</text><text x="160" y="22">discount</text><text x="300" y="22">paid</text>
+<rect class="b" x="8" y="36" width="84" height="42" rx="8"/><rect class="b" x="118" y="36" width="84" height="42" rx="8"/><rect class="h" x="252" y="36" width="96" height="42" rx="8"/>
+<text x="50" y="62">12000</text><text x="105" y="62">-</text><text x="160" y="62">2000</text><text class="on" x="300" y="62">10000</text>
+<rect class="b" x="8" y="96" width="84" height="42" rx="8"/><rect class="d" x="118" y="96" width="84" height="42" rx="8"/><rect class="d" x="252" y="96" width="96" height="42" rx="8"/>
+<text x="50" y="122">8000</text><text x="105" y="122">-</text><text x="160" y="122">NULL</text><text x="300" y="122">NULL</text>
+<path class="l" d="M210 57H242M235 50L242 57L235 64M210 117H242M235 110L242 117L235 124"/>
+<text x="180" y="166">모르는 값을 빼면 답도 몰라요</text>
+</svg>
+<figcaption>그림 1. 점선 칸(NULL)이 하나라도 끼면 결과도 점선이 돼요</figcaption>
+</figure>
+<p>컴퓨터 입장에서 생각하면 당연해요. "8000에서 <em>얼마인지 모르는 수</em>를 빼면?"이라는 질문의 정직한 답은 "모름"이니까요. 더하기, 곱하기, 나누기도 마찬가지예요. NULL이 "쿠폰 안 씀, 그러니까 0원"이라는 우리 가게의 약속은 우리가 직접 알려 줘야 해요.</p>
+
+<h2 id="s2">2. COALESCE: 빈 칸 채우기</h2>
+<p><code>COALESCE(값1, 값2, ...)</code>는 왼쪽부터 보다가 <strong>처음으로 NULL이 아닌 값</strong>을 돌려줘요. <code>COALESCE(discount, 0)</code>은 "할인액이 있으면 그 값, 비어 있으면 0"이라는 뜻이에요.</p>
+<pre><code class="run">SELECT id, price, discount,
+  COALESCE(discount, 0) AS discount_filled,
+  price - COALESCE(discount, 0) AS paid
+FROM orders
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>price</th><th>discount</th><th>discount_filled</th><th>paid</th></tr></thead>
+<tbody><tr><td>1</td><td>12000</td><td>2000</td><td>2000</td><td>10000</td></tr><tr><td>2</td><td>8000</td><td>NULL</td><td>0</td><td>8000</td></tr><tr><td>3</td><td>15000</td><td>3000</td><td>3000</td><td>12000</td></tr><tr><td>4</td><td>9000</td><td>0</td><td>0</td><td>9000</td></tr><tr><td>5</td><td>20000</td><td>NULL</td><td>0</td><td>20000</td></tr></tbody>
+</table></div>
+<p>① 줄마다 discount를 보고 → ② NULL이면 0으로 바꾸고 → ③ 그 숫자로 뺄셈을 해요. 이제 다섯 주문 모두 금액이 나왔어요.</p>
+<p>원래 표의 값은 <strong>바뀌지 않아요</strong>. 결과를 보여 줄 때만 잠깐 채우는 거예요. discount 열은 여전히 NULL인 걸 확인해 보세요.</p>
+
+<h2 id="s3">3. 후보를 여러 개 줄 세우기</h2>
+<p>COALESCE의 진짜 매력은 후보를 여러 개 적을 수 있다는 점이에요. 처음에 이야기한 "휴대폰, 집 전화, 이메일 순서로 연락하기"를 그대로 옮겨 볼게요.</p>
+<pre><code class="run">SELECT id, name,
+  COALESCE(mobile, home_tel, email, '연락처 없음') AS contact
+FROM customers
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>name</th><th>contact</th></tr></thead>
+<tbody><tr><td>1</td><td>민수</td><td>010-0000-0001</td></tr><tr><td>2</td><td>지영</td><td>02-000-0002</td></tr><tr><td>3</td><td>하늘</td><td>haneul@example.com</td></tr><tr><td>4</td><td>준호</td><td>'' (빈 글자)</td></tr><tr><td>5</td><td>서연</td><td>연락처 없음</td></tr></tbody>
+</table></div>
+<figure>
+<svg viewBox="0 0 360 292" width="100%" role="img" aria-label="하늘의 연락처를 고르는 과정. 휴대폰과 집 전화는 NULL이라 지나가고, 세 번째 후보인 이메일에서 멈춘다. 마지막 후보인 연락처 없음은 쓰이지 않는다">
+<text x="180" y="22">하늘의 연락처 고르기</text>
+<rect class="d" x="20" y="38" width="150" height="42" rx="8"/><rect class="d" x="20" y="98" width="150" height="42" rx="8"/><rect class="h" x="20" y="158" width="150" height="42" rx="8"/><rect class="b" x="20" y="218" width="150" height="42" rx="8" opacity=".6"/>
+<text x="95" y="64">mobile</text><text x="95" y="124">home_tel</text><text class="on" x="95" y="184">email</text><text x="95" y="244">'연락처 없음'</text>
+<text x="265" y="64">NULL, 다음으로</text><text x="265" y="124">NULL, 다음으로</text><text x="265" y="184">값이 있다! 멈춤</text><text x="265" y="244">쓰이지 않음</text>
+<path class="l" d="M95 80V96M89 90L95 96L101 90M95 140V156M89 150L95 156L101 150"/>
+<text x="180" y="284">맨 끝에는 마지막 안전망을 둬요</text>
+</svg>
+<figcaption>그림 2. 위에서부터 보다가 처음 만난 값에서 멈춰요</figcaption>
+</figure>
+<p>지영은 집 전화, 하늘은 이메일이 나왔어요. 서연은 세 후보가 모두 비어서 맨 끝의 안내 문구가 나왔고요. 안내 문구를 빼면 서연은 그대로 NULL이에요. <strong>모든 후보가 NULL이면 결과도 NULL</strong>이거든요.</p>
+<p>그런데 준호의 칸이 이상해요. 집 전화가 분명히 있는데 결과는 빈 글자예요. 왜 그럴까요?</p>
+
+<h2 id="s4">4. NULLIF: 거꾸로 빈 칸 만들기</h2>
+<p>준호의 mobile은 NULL이 아니라 빈 글자 <code>''</code>예요. 빈 봉투도 봉투인 것처럼, 빈 글자도 "글자 수가 0인 <strong>값</strong>"이에요. 그래서 COALESCE는 "값이 있네" 하고 거기서 멈춰 버렸어요.</p>
+<p>이럴 때 쓰는 것이 <code>NULLIF(값, 비교할 값)</code>이에요. 두 값이 <strong>같으면 NULL</strong>, 다르면 첫 번째 값을 그대로 돌려줘요. COALESCE와 방향이 반대예요.</p>
+<figure>
+<svg viewBox="0 0 360 224" width="100%" role="img" aria-label="NULLIF는 빈 글자를 NULL로 바꾸고, COALESCE는 NULL을 원하는 값으로 바꾼다. 두 함수는 방향이 반대다">
+<text x="180" y="22">NULLIF: 의미 없는 값을 비워요</text>
+<rect class="b" x="12" y="36" width="96" height="44" rx="8"/><rect class="d" x="252" y="36" width="96" height="44" rx="8"/>
+<text x="60" y="63">'' 또는 0</text><text x="300" y="63">NULL</text>
+<path class="l" d="M116 58H242M235 51L242 58L235 65"/>
+<text x="180" y="124">COALESCE: 빈 칸을 채워요</text>
+<rect class="d" x="12" y="138" width="96" height="44" rx="8"/><rect class="h" x="252" y="138" width="96" height="44" rx="8"/>
+<text x="60" y="165">NULL</text><text class="on" x="300" y="165">대신할 값</text>
+<path class="l" d="M116 160H242M235 153L242 160L235 167"/>
+<text x="180" y="212">둘을 이어 쓰면 빈 글자도 채울 수 있어요</text>
+</svg>
+<figcaption>그림 3. NULLIF로 비우고, COALESCE로 채워요</figcaption>
+</figure>
+<pre><code class="run">SELECT id, name,
+  COALESCE(
+    NULLIF(mobile, ''),
+    NULLIF(home_tel, ''),
+    NULLIF(email, ''),
+    '연락처 없음'
+  ) AS contact
+FROM customers
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>name</th><th>contact</th></tr></thead>
+<tbody><tr><td>1</td><td>민수</td><td>010-0000-0001</td></tr><tr><td>2</td><td>지영</td><td>02-000-0002</td></tr><tr><td>3</td><td>하늘</td><td>haneul@example.com</td></tr><tr><td>4</td><td>준호</td><td>02-000-0004</td></tr><tr><td>5</td><td>서연</td><td>연락처 없음</td></tr></tbody>
+</table></div>
+<p>안쪽부터 읽으면 쉬워요. ① <code>NULLIF(mobile, '')</code>가 준호의 빈 글자를 NULL로 바꾸고 → ② COALESCE가 "비었네, 다음" 하고 집 전화로 넘어가요. 다른 고객의 결과는 그대로예요. 띄어쓰기만 몇 칸 들어 있는 경우까지 걱정된다면 앞뒤 공백을 지우는 <code>TRIM</code>을 더해 <code>NULLIF(TRIM(mobile), '')</code>로 적어요.</p>
+
+<h2 id="s5">5. 실무형 1: 0으로 나누지 않고 비율 구하기</h2>
+<p>이번에는 광고 채널별 방문자와 구매자 수예요. 문자 광고는 아직 방문자가 없고(0), 전단지는 방문자를 셀 방법이 없었어요(NULL).</p>
+<h3>ads (광고 성과)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>channel</th><th>visitors</th><th>buyers</th></tr></thead>
+<tbody><tr><td>1</td><td>블로그</td><td>200</td><td>10</td></tr><tr><td>2</td><td>검색</td><td>80</td><td>6</td></tr><tr><td>3</td><td>문자</td><td>0</td><td>0</td></tr><tr><td>4</td><td>전단지</td><td>NULL</td><td>3</td></tr></tbody>
+</table></div>
+<details><summary>광고 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE ads (id INTEGER PRIMARY KEY, channel VARCHAR(20), visitors INTEGER, buyers INTEGER);
+INSERT INTO ads VALUES (1,'블로그',200,10), (2,'검색',80,6), (3,'문자',0,0), (4,'전단지',NULL,3);</code></pre></details>
+<p>구매율은 구매자를 방문자로 나누면 돼요. 문제는 문자 광고예요. PostgreSQL, Oracle, SQL Server는 기본적으로 0으로 나누면 <strong>오류를 내고 쿼리를 멈춰요</strong>. 채널 하나 때문에 보고서 전체가 안 나오는 거죠. 나누는 수를 <code>NULLIF</code>로 감싸면 막을 수 있어요.</p>
+<pre><code class="run">SELECT channel, visitors, buyers,
+  ROUND(100.0 * buyers / NULLIF(visitors, 0), 1) AS buy_rate
+FROM ads
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>channel</th><th>visitors</th><th>buyers</th><th>buy_rate</th></tr></thead>
+<tbody><tr><td>블로그</td><td>200</td><td>10</td><td>5.0</td></tr><tr><td>검색</td><td>80</td><td>6</td><td>7.5</td></tr><tr><td>문자</td><td>0</td><td>0</td><td>NULL</td></tr><tr><td>전단지</td><td>NULL</td><td>3</td><td>NULL</td></tr></tbody>
+</table></div>
+<ul>
+<li>방문자가 0이면 <code>NULLIF(visitors, 0)</code>이 NULL이 돼요. 1번에서 본 규칙대로 "NULL로 나누면 NULL"이라 오류 없이 넘어가요. 계산을 통째로 비우는 성질을 이번에는 <strong>안전장치로</strong> 쓴 거예요.</li>
+<li><code>100</code>이 아니라 <code>100.0</code>을 곱한 것도 이유가 있어요. SQLite는 정수끼리 나누면 소수점 아래를 버려요. 소수를 하나 섞어 두면 소수까지 계산해요.</li>
+<li><code>ROUND(값, 1)</code>은 소수 첫째 자리까지 반올림해요.</li>
+</ul>
+<p>SQLite와 MySQL은 SELECT에서 0으로 나눠도 오류 대신 NULL을 줘요. 그래도 NULLIF를 적어 두면 다른 DB로 옮겨도 안전하고, 읽는 사람에게 "0일 수 있음을 알고 있다"는 뜻도 전해져요.</p>
+<p>여기에 다시 <code>COALESCE(..., 0)</code>을 씌워 0%로 보여 줄지는 신중히 정하세요. 0%는 "왔지만 아무도 안 샀다"로 읽혀요. 문자와 전단지는 <strong>아직 계산할 수 없는</strong> 상태라서, 저라면 비워 두거나 "집계 전"이라고 적겠어요.</p>
+
+<h2 id="s6">6. 실무형 2: 주문이 없는 고객까지 합계 내기</h2>
+<p>"고객별로 낸 금액의 합계를 알려 주세요. 주문이 없는 고객은 0원으로요." 흔한 요청이에요. <a href="sql-join.html">LEFT JOIN</a>으로 모든 고객을 남기고, <a href="sql-group-by.html">GROUP BY</a>로 묶어요.</p>
+<pre><code class="run">SELECT c.name,
+  COUNT(o.id) AS order_count,
+  COALESCE(SUM(o.price - COALESCE(o.discount, 0)), 0) AS total_paid
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id, c.name
+ORDER BY c.id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>order_count</th><th>total_paid</th></tr></thead>
+<tbody><tr><td>민수</td><td>2</td><td>18000</td></tr><tr><td>지영</td><td>1</td><td>12000</td></tr><tr><td>하늘</td><td>1</td><td>9000</td></tr><tr><td>준호</td><td>1</td><td>20000</td></tr><tr><td>서연</td><td>0</td><td>0</td></tr></tbody>
+</table></div>
+<p>COALESCE가 두 번 나오는데 맡은 일이 달라요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>자리</th><th>하는 일</th><th>빼면 생기는 일</th></tr></thead>
+<tbody>
+<tr><td>SUM 안쪽</td><td>쿠폰을 안 쓴 <strong>주문 한 건</strong>의 할인액을 0으로</td><td>그 주문의 금액이 통째로 합계에서 빠져요</td></tr>
+<tr><td>SUM 바깥쪽</td><td>주문이 하나도 없는 <strong>고객</strong>의 합계를 0으로</td><td>서연의 합계가 0이 아니라 NULL이 돼요</td></tr>
+</tbody>
+</table></div>
+<p>바깥쪽이 필요한 까닭은 <code>SUM</code>이 NULL을 건너뛰고 더하다가, 더할 값이 <strong>하나도 없으면 0이 아니라 NULL</strong>을 주기 때문이에요. 반면 <code>COUNT</code>는 셀 것이 없으면 0을 주니까 감쌀 필요가 없어요.</p>
+
+<h2 id="s7">7. 평균은 채우기 전에 한 번 더 생각하기</h2>
+<p>COALESCE가 편하다고 어디에나 0을 채우면 숫자의 뜻이 바뀌어요. 별점 평균을 두 가지로 구해 볼게요.</p>
+<pre><code class="run">SELECT
+  COUNT(*) AS orders_all,
+  COUNT(rating) AS rated,
+  AVG(rating) AS avg_rated,
+  AVG(COALESCE(rating, 0)) AS avg_zero_filled
+FROM orders;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>orders_all</th><th>rated</th><th>avg_rated</th><th>avg_zero_filled</th></tr></thead>
+<tbody><tr><td>5</td><td>3</td><td>4.0</td><td>2.4</td></tr></tbody>
+</table></div>
+<figure>
+<svg viewBox="0 0 360 236" width="100%" role="img" aria-label="별점 5, 4, 3은 합이 12라서 세 건으로 나누면 4.0이고, 빈 두 건을 0으로 채워 다섯 건으로 나누면 2.4가 된다">
+<text x="180" y="22">AVG(rating)</text>
+<rect class="h" x="20" y="34" width="56" height="40" rx="8"/><rect class="d" x="86" y="34" width="56" height="40" rx="8"/><rect class="h" x="152" y="34" width="56" height="40" rx="8"/><rect class="d" x="218" y="34" width="56" height="40" rx="8"/><rect class="h" x="284" y="34" width="56" height="40" rx="8"/>
+<text class="on" x="48" y="59">5</text><text x="114" y="59">NULL</text><text class="on" x="180" y="59">4</text><text x="246" y="59">NULL</text><text class="on" x="312" y="59">3</text>
+<text x="180" y="100">12 ÷ 3건 = 4.0</text>
+<text x="180" y="146">AVG(COALESCE(rating, 0))</text>
+<rect class="h" x="20" y="158" width="56" height="40" rx="8"/><rect class="h" x="86" y="158" width="56" height="40" rx="8"/><rect class="h" x="152" y="158" width="56" height="40" rx="8"/><rect class="h" x="218" y="158" width="56" height="40" rx="8"/><rect class="h" x="284" y="158" width="56" height="40" rx="8"/>
+<text class="on" x="48" y="183">5</text><text class="on" x="114" y="183">0</text><text class="on" x="180" y="183">4</text><text class="on" x="246" y="183">0</text><text class="on" x="312" y="183">3</text>
+<text x="180" y="224">12 ÷ 5건 = 2.4</text>
+</svg>
+<figcaption>그림 4. 노란 칸만 평균에 들어가요. 0으로 채우면 나누는 수가 늘어나요</figcaption>
+</figure>
+<p><code>AVG</code>는 NULL을 건너뛰고, <strong>나누는 수에서도 빼요</strong>. 그래서 평가한 세 건만으로 4.0이 나왔어요. 0으로 채우면 아직 평가하지 않은 손님이 "0점을 준 손님"이 돼 버려요.</p>
+<p>그렇다고 0 채우기가 늘 틀린 것은 아니에요. "쿠폰을 안 쓴 주문까지 포함한 평균 할인액"이라면 0으로 채우는 쪽이 맞아요. 안 쓴 것은 정말로 0원 할인이니까요. 그래서 이렇게 물어보면 돼요. <strong>"이 빈 칸은 정말 0인가, 아니면 아직 모르는 것인가?"</strong> 정말 0이면 채우고, 모르는 것이면 비워 두세요.</p>
+
+<h2 id="s8">8. DB마다 다른 점</h2>
+<p>다행히 <code>COALESCE</code>와 <code>NULLIF</code>는 다섯 DB의 문서에 모두 있고 기본 뜻도 같아요. 달라지는 것은 비슷한 전용 함수, 0으로 나누기, 빈 글자예요. SQLite 말고는 <strong>공식 문서로만 확인하고 실행해 보지는 않은 내용</strong>이에요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>DB</th><th>값 두 개만 받는 비슷한 함수</th><th>SELECT에서 0으로 나누면</th><th>빈 글자 <code>''</code></th></tr></thead>
+<tbody>
+<tr><td>SQLite</td><td><code>IFNULL(a, b)</code></td><td>NULL</td><td>NULL과 다른 값</td></tr>
+<tr><td>MySQL 8.4</td><td><code>IFNULL(a, b)</code></td><td>NULL (설정에 따라 경고)</td><td>NULL과 다른 값</td></tr>
+<tr><td>PostgreSQL</td><td>COALESCE를 써요</td><td>오류</td><td>NULL과 다른 값</td></tr>
+<tr><td>Oracle</td><td><code>NVL(a, b)</code></td><td>오류 (ORA-01476)</td><td><strong>NULL로 취급</strong></td></tr>
+<tr><td>SQL Server</td><td><code>ISNULL(a, b)</code></td><td>기본 설정에서 오류</td><td>NULL과 다른 값</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>이름이 비슷한 함수를 조심하세요.</strong> SQL Server의 <code>ISNULL(a, b)</code>는 빈 칸을 찾는 <code>IS NULL</code>과 전혀 다른, 채우기용 함수예요.</li>
+<li><strong>ISNULL은 첫 번째 값의 자료형을 따라가요.</strong> 자료형은 숫자인지, 몇 글자까지 담는지 같은 값의 종류예요. SQL Server 문서는 채울 글자가 첫 번째 값의 길이보다 길면 <strong>잘릴 수 있다</strong>고 설명해요. COALESCE는 후보들의 자료형을 함께 보고 정해요.</li>
+<li><strong>Oracle에서는 빈 글자가 이미 NULL</strong>이라 4번의 <code>NULLIF(mobile, '')</code> 단계가 없어도 돼요. 다만 Oracle 문서는 앞으로 달라질 수 있으니 둘을 같다고 여기지 말라고 권해요.</li>
+<li><strong>SQL Server의 AVG는 정수를 넣으면 정수로 답해요.</strong> 7번의 2.4 같은 소수가 필요하면 <code>AVG(1.0 * rating)</code>처럼 소수로 바꿔서 넣어요.</li>
+</ul>
+<p>아래는 2번의 채우기를 DB 전용 함수로 적은 모습이에요. <strong>실행해 보지 않은 문법</strong>이에요.</p>
+<pre><code class="other-db">-- Oracle
+SELECT id, price - NVL(discount, 0) AS paid FROM orders;
+
+-- SQL Server
+SELECT id, price - ISNULL(discount, 0) AS paid FROM orders;</code></pre>
+<p>여러 DB를 오가거나 처음 배우는 분이라면 COALESCE 하나만 익혀도 충분해요. 어디서나 통하고 후보도 여러 개 적을 수 있으니까요.</p>
+
+<h2 id="s9">9. 자주 하는 실수</h2>
+<h3>실수 1. SUM 바깥에만 COALESCE를 씌우기</h3>
+<p>"어차피 마지막에 0으로 바꾸면 되지" 하고 바깥만 감싼 <strong>잘못된</strong> 쿼리예요.</p>
+<pre><code class="run">SELECT c.name,
+  COALESCE(SUM(o.price - o.discount), 0) AS total_paid
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+GROUP BY c.id, c.name
+ORDER BY c.id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>total_paid</th></tr></thead>
+<tbody><tr><td>민수</td><td>10000</td></tr><tr><td>지영</td><td>12000</td></tr><tr><td>하늘</td><td>9000</td></tr><tr><td>준호</td><td>0</td></tr><tr><td>서연</td><td>0</td></tr></tbody>
+</table></div>
+<p>민수는 18000원이 10000원으로 줄었고, 20000원을 낸 준호는 0원이 됐어요. <code>price - discount</code>가 NULL이 된 주문을 SUM이 말없이 건너뛰었기 때문이에요. 게다가 바깥의 COALESCE가 준호의 NULL을 0으로 덮어서 이상하다는 흔적까지 지웠어요. 6번처럼 <strong>빈 칸이 생기는 바로 그 자리</strong>, 즉 discount를 감싸야 해요.</p>
+<h3>실수 2. 숫자 열에 글자를 채우기</h3>
+<p>별점이 없으면 "평가 전"이라고 보여 주려고 이렇게 적기 쉬워요.</p>
+<pre><code class="other-db">-- 잘못된 쿼리: DB에 따라 오류가 나요
+SELECT id, COALESCE(rating, '평가 전') AS rating_text
+FROM orders;</code></pre>
+<p>SQLite는 자료형에 너그러워서 그대로 실행돼요. 하지만 PostgreSQL 문서는 후보들이 <strong>모두 같은 자료형으로 바뀔 수 있어야</strong> 한다고 정해 두었어요. "평가 전"은 숫자로 바꿀 수 없으니, 숫자 쪽을 글자로 바꿔 종류를 맞춰요.</p>
+<pre><code class="run">SELECT id,
+  COALESCE(CAST(rating AS VARCHAR(10)), '평가 전') AS rating_text
+FROM orders
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>rating_text</th></tr></thead>
+<tbody><tr><td>1</td><td>5</td></tr><tr><td>2</td><td>평가 전</td></tr><tr><td>3</td><td>4</td></tr><tr><td>4</td><td>평가 전</td></tr><tr><td>5</td><td>3</td></tr></tbody>
+</table></div>
+<p><code>CAST(값 AS 자료형)</code>은 값의 종류를 바꾸는 문법이에요. MySQL의 CAST에는 VARCHAR가 없어서 <code>CAST(rating AS CHAR)</code>로 적어요(실행해 보지 않은 문법). 이렇게 바꾼 열은 이제 글자이니, 계산에는 원래의 rating을 쓰세요.</p>
+<h3>실수 3. NULLIF의 순서를 뒤집기</h3>
+<p>NULLIF는 "다르면 <strong>첫 번째</strong> 값"을 돌려줘요. 순서를 바꿔 적으면 멀쩡하던 채널까지 망가져요. <strong>잘못된</strong> 쿼리예요.</p>
+<pre><code class="run">SELECT channel, visitors,
+  NULLIF(0, visitors) AS wrong_divisor,
+  NULLIF(visitors, 0) AS right_divisor
+FROM ads
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>channel</th><th>visitors</th><th>wrong_divisor</th><th>right_divisor</th></tr></thead>
+<tbody><tr><td>블로그</td><td>200</td><td>0</td><td>200</td></tr><tr><td>검색</td><td>80</td><td>0</td><td>80</td></tr><tr><td>문자</td><td>0</td><td>NULL</td><td>NULL</td></tr><tr><td>전단지</td><td>NULL</td><td>0</td><td>NULL</td></tr></tbody>
+</table></div>
+<p>방문자가 200명인 블로그의 나누는 수가 0이 됐어요. 오류를 막으려다 오히려 0으로 나누게 된 거예요. <code>NULLIF(살릴 값, 없앨 값)</code> 순서로 외워 두세요.</p>
+
+<h2 id="s10">10. 실무 팁</h2>
+<ul>
+<li><strong>채우기 전에 빈 칸이 몇 개인지 세어 보세요.</strong> <code>COUNT(*)</code>는 모든 줄을, <code>COUNT(열)</code>은 값이 있는 줄만 세요. 둘의 차이가 빈 칸의 수예요.</li>
+</ul>
+<pre><code class="run">SELECT
+  COUNT(*) - COUNT(discount) AS no_discount,
+  COUNT(*) - COUNT(rating) AS no_rating
+FROM orders;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>no_discount</th><th>no_rating</th></tr></thead>
+<tbody><tr><td>2</td><td>2</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>채운 값과 진짜 값은 구분되지 않아요.</strong> 2번 결과에서 4번 주문의 할인 0원(진짜 0)과 2번 주문의 0원(채운 0)은 똑같아 보여요. 구분이 필요한 보고서라면 원래 열도 함께 보여 주세요.</li>
+<li><strong>WHERE에서는 열을 감싸지 않는 편이 좋아요.</strong> <code>WHERE COALESCE(discount, 0) = 0</code>과 아래 조건은 같은 주문을 골라요. 하지만 SQLite에서 discount에 인덱스(값을 순서대로 정리해 둔 색인)를 만들고 실행 계획을 보니, 감싼 쪽은 표 전체를 훑고 아래쪽은 인덱스를 썼어요.</li>
+</ul>
+<pre><code class="run">SELECT id, price, discount
+FROM orders
+WHERE discount = 0 OR discount IS NULL
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>price</th><th>discount</th></tr></thead>
+<tbody><tr><td>2</td><td>8000</td><td>NULL</td></tr><tr><td>4</td><td>9000</td><td>0</td></tr><tr><td>5</td><td>20000</td><td>NULL</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>빈 글자는 들어올 때 정리하는 것이 가장 좋아요.</strong> 쿼리마다 NULLIF를 붙이는 대신 저장된 값을 한 번 고치면 편해요. 데이터를 바꾸는 명령이니 먼저 SELECT로 대상을 확인하고, <a href="sql-insert-update-delete.html">트랜잭션</a>(되돌릴 수 있게 묶는 작업) 안에서 실행하세요.</li>
+</ul>
+<pre><code class="update">UPDATE customers
+SET mobile = NULL
+WHERE mobile = '';</code></pre>
+<ul>
+<li><strong>빈 칸이 있을 수 없는 열은 표를 만들 때 막으세요.</strong> 할인액처럼 "없으면 0"이 분명한 열은 <code>discount INTEGER NOT NULL DEFAULT 0</code>으로 만들면, 값을 적지 않은 새 주문에 0이 들어가고 NULL은 거절돼요.</li>
+</ul>
+
+<h2 id="s11">11. 연습 문제</h2>
+<p><strong>1.</strong> 고객의 이름과 집 전화를 조회하세요. 집 전화가 없으면 "없음"이라고 보여 주세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT name, COALESCE(home_tel, '없음') AS home_tel_text
+FROM customers
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>name</th><th>home_tel_text</th></tr></thead>
+<tbody><tr><td>민수</td><td>없음</td></tr><tr><td>지영</td><td>02-000-0002</td></tr><tr><td>하늘</td><td>없음</td></tr><tr><td>준호</td><td>02-000-0004</td></tr><tr><td>서연</td><td>없음</td></tr></tbody>
+</table></div>
+<p>별칭을 원래 열과 다른 <code>home_tel_text</code>로 지으면 "채운 값"이라는 것이 드러나서 읽기 좋아요.</p></details>
+<p><strong>2.</strong> 휴대폰과 집 전화가 <strong>둘 다 없는</strong> 고객의 id와 이름을 조회하세요. 빈 글자도 없는 것으로 봐요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT id, name
+FROM customers
+WHERE COALESCE(NULLIF(mobile, ''), NULLIF(home_tel, '')) IS NULL
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>name</th></tr></thead>
+<tbody><tr><td>3</td><td>하늘</td></tr><tr><td>5</td><td>서연</td></tr></tbody>
+</table></div>
+<p>모든 후보가 NULL일 때만 COALESCE의 결과가 NULL이라는 점을 이용했어요. 준호는 휴대폰이 빈 글자지만 집 전화가 있어서 빠졌어요.</p></details>
+<p><strong>3.</strong> 주문마다 할인율(할인액 ÷ 정가 × 100)을 소수 첫째 자리까지 구하세요. 쿠폰을 안 썼으면 0.0으로 나와야 하고, 정가가 0원인 사은품이 생겨도 오류가 나지 않아야 해요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT id,
+  ROUND(100.0 * COALESCE(discount, 0) / NULLIF(price, 0), 1) AS discount_rate
+FROM orders
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>discount_rate</th></tr></thead>
+<tbody><tr><td>1</td><td>16.7</td></tr><tr><td>2</td><td>0.0</td></tr><tr><td>3</td><td>20.0</td></tr><tr><td>4</td><td>0.0</td></tr><tr><td>5</td><td>0.0</td></tr></tbody>
+</table></div>
+<p>할인액은 COALESCE로 채우고, 나누는 수인 정가는 NULLIF로 보호했어요. 1번 주문은 2000 ÷ 12000이라 16.7%예요.</p></details>
+<p><strong>4.</strong> (도전) 광고 <strong>전체</strong>의 구매율을 구하세요. 방문자를 셀 수 없었던 채널은 계산에서 빼야 해요. <code>SUM(buyers)</code>를 <code>SUM(visitors)</code>로 바로 나누면 왜 틀리는지도 생각해 보세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT SUM(visitors) AS visitors, SUM(buyers) AS buyers,
+  ROUND(100.0 * SUM(buyers) / NULLIF(SUM(visitors), 0), 1) AS buy_rate
+FROM ads
+WHERE visitors IS NOT NULL;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>visitors</th><th>buyers</th><th>buy_rate</th></tr></thead>
+<tbody><tr><td>280</td><td>16</td><td>5.7</td></tr></tbody>
+</table></div>
+<p>WHERE를 빼면 방문자는 280명 그대로인데, 전단지의 구매자 3명이 더해져 19 ÷ 280, 즉 6.8%로 부풀려져요. SUM이 열마다 <strong>따로</strong> NULL을 건너뛰기 때문이에요. 나누는 쪽과 나눠지는 쪽은 같은 줄들에서 나와야 해요.</p></details>
+
+<h2 id="s12">12. 핵심 요약</h2>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>하고 싶은 것</th><th>적는 법</th></tr></thead>
+<tbody>
+<tr><td>빈 할인액을 0으로</td><td><code>COALESCE(discount, 0)</code></td></tr>
+<tr><td>여러 후보 중 처음 있는 값</td><td><code>COALESCE(mobile, home_tel, email)</code></td></tr>
+<tr><td>빈 글자를 NULL로</td><td><code>NULLIF(mobile, '')</code></td></tr>
+<tr><td>0으로 나누기 막기</td><td><code>a / NULLIF(b, 0)</code></td></tr>
+<tr><td>빈 칸 개수 세기</td><td><code>COUNT(*) - COUNT(열)</code></td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>계산에 NULL이 끼면 결과도 NULL이에요. 빈 칸이 생기는 바로 그 자리를 채워요.</li>
+<li>SUM과 AVG는 NULL을 건너뛰어요. 더할 값이 하나도 없으면 SUM은 0이 아니라 NULL이에요.</li>
+<li>정말 0이면 채우고, 모르는 것이면 비워 둬요.</li>
+</ul>
+<h2>참고한 공식 문서</h2>
+<ul>
+<li><a href="https://www.sqlite.org/lang_corefunc.html">SQLite: Built-In Scalar SQL Functions (coalesce, ifnull, nullif)</a></li>
+<li><a href="https://www.sqlite.org/lang_aggfunc.html">SQLite: Built-in Aggregate Functions</a></li>
+<li><a href="https://www.sqlite.org/lang_expr.html">SQLite: SQL Language Expressions</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/comparison-operators.html">MySQL 8.4: Comparison Functions and Operators (COALESCE)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/flow-control-functions.html">MySQL 8.4: Flow Control Functions (IFNULL, NULLIF)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/problems-with-null.html">MySQL 8.4: Problems with NULL Values</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/sql-mode.html">MySQL 8.4: Server SQL Modes (0으로 나누기)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/cast-functions.html">MySQL 8.4: Cast Functions and Operators</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-conditional.html">PostgreSQL: Conditional Expressions (COALESCE, NULLIF)</a></li>
+<li><a href="https://www.postgresql.org/docs/18/errcodes-appendix.html">PostgreSQL: Error Codes (22012 division_by_zero)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/sql-copy.html">PostgreSQL: COPY (NULL과 빈 글자의 구분)</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Nulls.html">Oracle 26ai: Nulls</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/NVL.html">Oracle 26ai: NVL</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/COALESCE.html">Oracle 21c: COALESCE</a></li>
+<li><a href="https://docs.oracle.com/cd/E11882_01/server.112/e41084/functions116.htm">Oracle 11g: NULLIF</a></li>
+<li><a href="https://docs.oracle.com/en/error-help/db/ora-01476/">Oracle: ORA-01476</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/coalesce-transact-sql?view=sql-server-ver17">SQL Server: COALESCE</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/isnull-transact-sql?view=sql-server-ver17">SQL Server: ISNULL</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/nullif-transact-sql?view=sql-server-ver17">SQL Server: NULLIF</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/null-and-unknown-transact-sql?view=sql-server-ver17">SQL Server: NULL and UNKNOWN</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/avg-transact-sql?view=sql-server-ver17">SQL Server: AVG</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/set-arithabort-transact-sql?view=sql-server-ver17">SQL Server: SET ARITHABORT (0으로 나누기)</a></li>
+</ul>
+<p>빈 칸을 만나면 무엇으로 채울지보다 <strong>왜 비어 있는지</strong>를 먼저 물어보세요. 그 답을 알면 COALESCE를 쓸지, NULLIF를 쓸지, 그냥 둘지가 자연스럽게 정해져요. 읽어 주셔서 고마워요!</p>
+</main></body></html>
