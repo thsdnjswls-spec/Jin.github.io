@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>날짜 다루기: 기간 조회와 월별 집계 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2">
+<style>
+figure{margin:24px auto;max-width:440px;text-align:center}
+figcaption{font-size:15px}
+svg text{fill:var(--ink);font-size:15px;text-anchor:middle}
+svg .b{fill:var(--box);stroke:#8a90a3}
+svg .h{fill:var(--hi);stroke:#8a90a3}
+svg .d{fill:var(--box);stroke:#8a90a3;stroke-dasharray:4 3}
+svg text.on{fill:var(--hiink)}
+svg .l{fill:none;stroke:var(--ink);stroke-width:2}
+svg .p{fill:var(--ink)}
+svg .o{fill:var(--box);stroke:var(--ink);stroke-width:2}
+.left td{text-align:left}
+main{overflow-wrap:anywhere}
+table{overflow-wrap:normal}
+</style></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>SQL 열한 번째 걸음: 날짜 다루기, 기간 조회와 월별 집계</h1>
+<p><strong>난이도: 초급~중급</strong> (WHERE와 GROUP BY를 써 봤고, "12월 매출"을 뽑았는데 숫자가 맞는지 자신이 없는 분)</p>
+<div class="card"><strong>이 글에서 배울 내용</strong><span>① 마지막 날을 빠뜨리지 않고 하루, 한 달을 정확히 자르는 법<br>② 지난달 구간을 자동으로 구하고, 달마다 묶어 합계 내는 법<br>③ 주문이 없는 날도 0으로 채워 보여 주는 법</span></div>
+<p>호텔의 1박을 떠올려 보세요. 3일에 들어가서 4일에 나오면 "3일 하룻밤"이에요. 4일은 나가는 날일 뿐, 묵은 날로 세지 않죠. 그래서 4일에 다음 손님이 들어와도 겹치지 않아요. SQL에서 기간을 자를 때도 이 방법이 가장 튼튼해요. <strong>시작은 넣고, 끝은 빼는</strong> 거예요.</p>
+<p>날짜 조건은 틀려도 오류가 나지 않아요. 숫자가 조금 적거나 많게 나올 뿐이라 알아차리기 어려워요. 특히 이런 일을 할 때 필요해요.</p>
+<ul>
+<li>오늘, 이번 달, 지난달의 주문이나 가입자를 조회할 때</li>
+<li>월별 매출표나 날짜별 그래프를 만들 때</li>
+<li>두 사람이 뽑은 "12월 매출"이 서로 달라서 원인을 찾을 때</li>
+</ul>
+<h2>목차</h2>
+<ul>
+<li><a href="#s1">1. 날짜 뒤에는 시각이 숨어 있어요</a></li>
+<li><a href="#s2">2. 하루를 자르기: 시작은 넣고 끝은 빼고</a></li>
+<li><a href="#s3">3. 한 달을 자르기: BETWEEN이 놓치는 마지막 날</a></li>
+<li><a href="#s4">4. 실무형 1: 지난달 구간을 자동으로 구하기</a></li>
+<li><a href="#s5">5. 실무형 2: 월별로 묶어 합계 내기</a></li>
+<li><a href="#s6">6. 실무형 3: 주문이 없는 날도 0으로 보여 주기</a></li>
+<li><a href="#s7">7. 날짜 열을 함수로 감싸면 왜 느려질까</a></li>
+<li><a href="#s8">8. DB마다 다른 점</a></li>
+<li><a href="#s9">9. 자주 하는 실수</a></li>
+<li><a href="#s10">10. 실무 팁</a></li>
+<li><a href="#s11">11. 연습 문제</a></li>
+<li><a href="#s12">12. 핵심 요약</a></li>
+</ul>
+
+<h2>0. 준비: 연습용 데이터</h2>
+<p>작은 빵집의 주문표예요. <code>ordered_at</code>은 주문한 날짜와 시각, <code>amount</code>는 금액(원)이에요.</p>
+<h3>orders (주문)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>ordered_at</th><th>customer</th><th>amount</th></tr></thead>
+<tbody><tr><td>1</td><td>2024-12-24 19:30:00</td><td>민수</td><td>13000</td></tr><tr><td>2</td><td>2025-11-05 10:20:00</td><td>지영</td><td>12000</td></tr><tr><td>3</td><td>2025-11-30 21:10:00</td><td>민수</td><td>8000</td></tr><tr><td>4</td><td>2025-12-01 00:00:00</td><td>하늘</td><td>15000</td></tr><tr><td>5</td><td>2025-12-03 09:05:00</td><td>민수</td><td>20000</td></tr><tr><td>6</td><td>2025-12-03 18:45:00</td><td>서연</td><td>7000</td></tr><tr><td>7</td><td>2025-12-05 12:30:00</td><td>지영</td><td>9000</td></tr><tr><td>8</td><td>2025-12-31 16:20:00</td><td>하늘</td><td>11000</td></tr><tr><td>9</td><td>2026-01-01 00:00:00</td><td>서연</td><td>6000</td></tr><tr><td>10</td><td>2026-01-02 11:00:00</td><td>지영</td><td>10000</td></tr></tbody>
+</table></div>
+<p>4번과 9번 주문은 <strong>자정 정각</strong>(00:00:00)에 들어왔어요. 8번은 12월의 마지막 날 오후 주문이고요. 이 세 줄이 앞으로 말썽을 부릴 예정이니 눈여겨봐 주세요. 1번만 한 해 전인 2024년 주문이에요.</p>
+<details><summary>연습용 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE orders (id INTEGER PRIMARY KEY, ordered_at TEXT, customer VARCHAR(20), amount INTEGER);
+INSERT INTO orders VALUES
+  (1,'2024-12-24 19:30:00','민수',13000),
+  (2,'2025-11-05 10:20:00','지영',12000),
+  (3,'2025-11-30 21:10:00','민수',8000),
+  (4,'2025-12-01 00:00:00','하늘',15000),
+  (5,'2025-12-03 09:05:00','민수',20000),
+  (6,'2025-12-03 18:45:00','서연',7000),
+  (7,'2025-12-05 12:30:00','지영',9000),
+  (8,'2025-12-31 16:20:00','하늘',11000),
+  (9,'2026-01-01 00:00:00','서연',6000),
+  (10,'2026-01-02 11:00:00','지영',10000);</code></pre></details>
+<p>SQLite에는 날짜 전용 저장 방식이 없어서 <code>'2025-12-03 09:05:00'</code> 모양의 <strong>글자</strong>(TEXT)로 저장했어요. 연, 월, 일, 시각을 큰 단위부터 두 자리씩 맞춰 적으면 글자 순서가 곧 시간 순서가 돼서 크기를 비교할 수 있어요. 다른 DB에서는 날짜와 시각을 담는 전용 자료형(값의 종류)을 쓰세요. 8번에 정리해 뒀어요.</p>
+<p>이 글의 결과 표는 모두 SQLite 3.55.0에서 실행해 확인했어요. 다른 DB에서만 쓰는 문법에는 따로 표시해 둘게요.</p>
+
+<h2 id="s1">1. 날짜 뒤에는 시각이 숨어 있어요</h2>
+<p>12월 3일 주문을 찾아볼게요. 두 건이 있으니 이렇게 적으면 될 것 같아요.</p>
+<pre><code class="run">SELECT id, ordered_at, amount
+FROM orders
+WHERE ordered_at = '2025-12-03';</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>ordered_at</th><th>amount</th></tr></thead>
+<tbody><tr><td colspan="3">결과 없음 (0줄)</td></tr></tbody>
+</table></div>
+<p>한 줄도 안 나왔어요. <code>'2025-12-03'</code>과 <code>'2025-12-03 09:05:00'</code>은 같은 값이 아니니까요. 날짜 전용 자료형을 쓰는 DB에서도 결과는 같아요. MySQL, PostgreSQL, SQL Server의 문서를 보면 시각이 없는 날짜를 날짜·시각 값과 비교할 때 <strong>그날 0시 0분 0초</strong>로 여겨요. 그러니 위 조건은 "12월 3일 전체"가 아니라 "12월 3일 자정 정각"을 묻는 질문이에요.</p>
+<p>이 한 가지만 기억하면 이 글의 절반은 이해한 거예요. <strong>날짜만 적으면 하루가 아니라 하루의 첫 순간이에요.</strong></p>
+
+<h2 id="s2">2. 하루를 자르기: 시작은 넣고 끝은 빼고</h2>
+<p>하루는 순간이 아니라 <strong>구간</strong>이에요. 12월 3일 0시부터, 12월 4일 0시가 되기 직전까지죠. 말한 그대로 옮기면 돼요.</p>
+<pre><code class="run">SELECT id, ordered_at, customer, amount
+FROM orders
+WHERE ordered_at &gt;= '2025-12-03'
+  AND ordered_at &lt; '2025-12-04'
+ORDER BY ordered_at;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>ordered_at</th><th>customer</th><th>amount</th></tr></thead>
+<tbody><tr><td>5</td><td>2025-12-03 09:05:00</td><td>민수</td><td>20000</td></tr><tr><td>6</td><td>2025-12-03 18:45:00</td><td>서연</td><td>7000</td></tr></tbody>
+</table></div>
+<p>① <code>&gt;=</code>는 3일 0시를 <strong>포함</strong>해서 시작하고 → ② <code>&lt;</code>는 4일 0시를 <strong>빼고</strong> 끝내요. 시작에만 등호가 붙은 것이 핵심이에요. 이렇게 한쪽 끝만 포함하는 구간을 <strong>반열린 구간</strong>이라고 불러요. 호텔의 체크인, 체크아웃과 같은 모양이에요.</p>
+<figure>
+<svg viewBox="0 0 360 214" width="100%" role="img" aria-label="12월 3일, 4일, 5일이 나란히 놓인 시간선. 3일 구간은 3일 0시를 포함하고 4일 0시를 포함하지 않으며, 4일 0시는 4일 구간에 들어간다">
+<text x="180" y="22">하루하루가 빈틈없이 이어져요</text>
+<rect class="h" x="20" y="50" width="106" height="48" rx="8"/><rect class="b" x="126" y="50" width="106" height="48" rx="8"/><rect class="b" x="232" y="50" width="106" height="48" rx="8"/>
+<text class="on" x="73" y="79">12월 3일</text><text x="179" y="79">12월 4일</text><text x="285" y="79">12월 5일</text>
+<path class="l" d="M20 128H126"/><circle class="p" cx="20" cy="128" r="6"/><circle class="o" cx="126" cy="128" r="6"/>
+<text x="42" y="156">3일 0시</text><text x="132" y="156">4일 0시</text>
+<text x="42" y="176">포함</text><text x="132" y="176">제외</text>
+<text x="180" y="206">● 넣는다  ○ 뺀다</text>
+</svg>
+<figcaption>그림 1. 4일 0시는 4일에만 들어가요. 두 번 세는 순간도, 빠지는 순간도 없어요</figcaption>
+</figure>
+
+<h2 id="s3">3. 한 달을 자르기: BETWEEN이 놓치는 마지막 날</h2>
+<p><code>BETWEEN a AND b</code>는 "a 이상 b 이하"라는 뜻이에요. 양쪽 끝을 <strong>모두 포함</strong>해요. 12월 매출을 이걸로 구해 볼게요. 읽기에는 자연스럽지만 <strong>잘못된</strong> 쿼리예요.</p>
+<pre><code class="run">SELECT COUNT(*) AS order_count, SUM(amount) AS total
+FROM orders
+WHERE ordered_at BETWEEN '2025-12-01' AND '2025-12-31';</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>4</td><td>51000</td></tr></tbody>
+</table></div>
+<p>표를 다시 보면 2025년 12월 주문은 4번부터 8번까지 다섯 건이에요. 한 건이 빠졌어요. 끝에 적은 <code>'2025-12-31'</code>이 31일 0시라서, 31일 오후 4시 20분에 들어온 8번 주문(11000원)이 구간 밖으로 밀려난 거예요. 반열린 구간으로 고치면 이렇게 돼요.</p>
+<pre><code class="run">SELECT COUNT(*) AS order_count, SUM(amount) AS total
+FROM orders
+WHERE ordered_at &gt;= '2025-12-01'
+  AND ordered_at &lt; '2026-01-01';</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>5</td><td>62000</td></tr></tbody>
+</table></div>
+<figure>
+<svg viewBox="0 0 360 250" width="100%" role="img" aria-label="12월 1일부터 1월 1일까지의 시간선. BETWEEN은 12월 31일 0시에서 끝나서 31일 16시 20분 주문을 놓치고, 반열린 구간은 1월 1일 0시 직전까지 이어져 그 주문을 담는다">
+<text x="180" y="22">BETWEEN '…12-01' AND '…12-31'</text>
+<rect class="h" x="20" y="36" width="200" height="40" rx="8"/><rect class="d" x="220" y="36" width="100" height="40" rx="8"/>
+<text class="on" x="120" y="61">조회됨</text><text x="270" y="61">31일 빠짐</text>
+<path class="l" d="M20 116H340"/><path class="l" d="M20 109V123M220 109V123M320 109V123"/>
+<text x="36" y="144">1일 0시</text><text x="206" y="144">31일 0시</text><text x="314" y="144">1월 1일</text>
+<circle class="p" cx="288" cy="116" r="6"/><text x="272" y="102">8번 주문</text>
+<text x="180" y="180">&gt;= '…12-01' AND &lt; '…01-01'</text>
+<rect class="h" x="20" y="194" width="300" height="40" rx="8"/><text class="on" x="170" y="219">31일까지 모두 조회됨</text>
+</svg>
+<figcaption>그림 2. BETWEEN의 끝은 31일의 끝이 아니라 31일의 시작이에요</figcaption>
+</figure>
+<p>다섯 건, 62000원으로 맞아요. 반열린 구간에는 좋은 점이 하나 더 있어요. 끝에 <strong>다음 달 1일</strong>을 적으면 되니, 그달이 28일까지인지 31일까지인지 따질 필요가 없어요.</p>
+<p>BETWEEN이 나쁜 문법이라는 뜻은 아니에요. 시각 없이 날짜만 저장한 열이나 정수 열에서는 양 끝을 포함하는 것이 오히려 편해요. <strong>시각이 섞인 열</strong>에서만 조심하면 돼요.</p>
+
+<h2 id="s4">4. 실무형 1: 지난달 구간을 자동으로 구하기</h2>
+<p>매달 도는 보고서라면 날짜를 손으로 고치고 싶지 않죠. 기준일 하나로 시작과 끝을 계산해 볼게요. SQLite의 <code>date()</code>는 날짜 뒤에 <strong>수정자</strong>(날짜를 어떻게 옮길지 적는 말)를 붙일 수 있고, 왼쪽부터 차례로 적용돼요.</p>
+<pre><code class="run">SELECT
+  date('2026-01-15', 'start of month', '-1 month') AS from_day,
+  date('2026-01-15', 'start of month') AS to_day;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>from_day</th><th>to_day</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>2026-01-01</td></tr></tbody>
+</table></div>
+<ul>
+<li><code>to_day</code>: 1월 15일을 그달의 첫날로 당겨서 1월 1일이 돼요. 지난달의 <strong>끝(제외)</strong>이에요.</li>
+<li><code>from_day</code>: 거기서 한 달을 빼서 12월 1일이 돼요. 지난달의 <strong>시작(포함)</strong>이에요. 해가 바뀌는 것도 알아서 처리해요.</li>
+</ul>
+<p>이 한 줄짜리 표에 <code>period</code>라는 이름을 붙이고 주문표와 이어 붙여요. 이름을 붙이는 <code>WITH</code>는 <a href="sql-subquery.html#s5">서브쿼리 글</a>에서 다뤘어요.</p>
+<pre><code class="run">WITH period AS (
+  SELECT
+    date('2026-01-15', 'start of month', '-1 month') AS from_day,
+    date('2026-01-15', 'start of month') AS to_day
+)
+SELECT p.from_day, p.to_day,
+  COUNT(o.id) AS order_count,
+  SUM(o.amount) AS total
+FROM period p
+JOIN orders o
+  ON o.ordered_at &gt;= p.from_day
+ AND o.ordered_at &lt; p.to_day
+GROUP BY p.from_day, p.to_day;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>from_day</th><th>to_day</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>2026-01-01</td><td>5</td><td>62000</td></tr></tbody>
+</table></div>
+<p>3번에서 손으로 적은 결과와 같아요. JOIN 조건에 등호만 쓸 수 있는 것은 아니어서, 이렇게 "구간 안에 들어오는가"로도 이을 수 있어요. 실제 보고서에서는 <code>'2026-01-15'</code> 자리에 오늘 날짜를 넣어요. 여기서는 누가 언제 실행해도 같은 결과가 나오도록 날짜를 고정했어요. 오늘 날짜를 얻을 때 주의할 점은 10번에서 이야기할게요.</p>
+
+<h2 id="s5">5. 실무형 2: 월별로 묶어 합계 내기</h2>
+<p>"달마다 몇 건에 얼마씩 팔렸나요?" 이번에는 거르는 대신 <strong>묶어야</strong> 해요. 그런데 주문 시각은 거의 다 달라서 그대로 묶으면 주문마다 한 묶음이 돼요. 먼저 시각을 "2025-12" 같은 <strong>달 이름표</strong>로 바꾸고, 그 이름표로 <a href="sql-group-by.html">GROUP BY</a>를 해요.</p>
+<figure>
+<svg viewBox="0 0 360 264" width="100%" role="img" aria-label="주문 시각 네 개에서 연과 월만 남겨 2025-11과 2025-12라는 이름표를 붙이고, 같은 이름표끼리 묶는 과정">
+<text x="90" y="22">주문 시각</text><text x="290" y="22">달 이름표</text>
+<rect class="b" x="6" y="36" width="168" height="38" rx="8"/><rect class="b" x="6" y="84" width="168" height="38" rx="8"/><rect class="b" x="6" y="142" width="168" height="38" rx="8"/><rect class="b" x="6" y="190" width="168" height="38" rx="8"/>
+<text x="90" y="60">2025-11-05 10:20</text><text x="90" y="108">2025-11-30 21:10</text><text x="90" y="166">2025-12-01 00:00</text><text x="90" y="214">2025-12-31 16:20</text>
+<path class="l" d="M178 55L232 74M178 103L232 84M222 63L232 74L218 76M178 161L232 180M178 209L232 190M222 169L232 180L218 182"/>
+<rect class="h" x="238" y="58" width="106" height="42" rx="8"/><rect class="h" x="238" y="164" width="106" height="42" rx="8"/>
+<text class="on" x="291" y="84">2025-11</text><text class="on" x="291" y="190">2025-12</text>
+<text x="180" y="254">일과 시각을 떼면 같은 달끼리 모여요</text>
+</svg>
+<figcaption>그림 3. 이름표가 같은 주문끼리 한 묶음이 돼요 (주문 일부만 그렸어요)</figcaption>
+</figure>
+<pre><code class="run">SELECT strftime('%Y-%m', ordered_at) AS ym,
+  COUNT(*) AS order_count,
+  SUM(amount) AS total
+FROM orders
+GROUP BY strftime('%Y-%m', ordered_at)
+ORDER BY ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>ym</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>2024-12</td><td>1</td><td>13000</td></tr><tr><td>2025-11</td><td>2</td><td>20000</td></tr><tr><td>2025-12</td><td>5</td><td>62000</td></tr><tr><td>2026-01</td><td>2</td><td>16000</td></tr></tbody>
+</table></div>
+<p><code>strftime('모양', 날짜)</code>는 날짜를 원하는 모양의 글자로 바꿔 줘요. <code>%Y</code>는 네 자리 연도, <code>%m</code>은 두 자리 월이에요. 자정 정각에 들어온 4번은 12월에, 9번은 1월에 정확히 들어갔어요. 12월 합계도 3번과 같은 62000원이에요.</p>
+<p>그런데 2025년 1월부터 10월까지는 줄이 아예 없어요. GROUP BY는 <strong>있는 데이터만</strong> 묶기 때문이에요. 표라면 괜찮지만, 그래프로 그리면 2024년 12월 바로 옆에 2025년 11월이 붙어 버려요.</p>
+
+<h2 id="s6">6. 실무형 3: 주문이 없는 날도 0으로 보여 주기</h2>
+<p>없는 날짜를 만들려면 <strong>달력을 먼저 깔고</strong> 그 위에 주문을 올리면 돼요. 달력은 자기 자신을 다시 불러 쓰는 <code>WITH RECURSIVE</code>(재귀 WITH)로 만들어요. 말은 어렵지만 하는 일은 "하루 더하기"를 되풀이하는 것뿐이에요.</p>
+<pre><code class="run">WITH RECURSIVE days(day) AS (
+  SELECT '2025-12-01'
+  UNION ALL
+  SELECT date(day, '+1 day')
+  FROM days
+  WHERE day &lt; '2025-12-05'
+)
+SELECT d.day,
+  COUNT(o.id) AS order_count,
+  COALESCE(SUM(o.amount), 0) AS total
+FROM days d
+LEFT JOIN orders o
+  ON o.ordered_at &gt;= d.day
+ AND o.ordered_at &lt; date(d.day, '+1 day')
+GROUP BY d.day
+ORDER BY d.day;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>day</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>1</td><td>15000</td></tr><tr><td>2025-12-02</td><td>0</td><td>0</td></tr><tr><td>2025-12-03</td><td>2</td><td>27000</td></tr><tr><td>2025-12-04</td><td>0</td><td>0</td></tr><tr><td>2025-12-05</td><td>1</td><td>9000</td></tr></tbody>
+</table></div>
+<ol>
+<li><strong>출발점</strong>: <code>SELECT '2025-12-01'</code>이 달력의 첫 줄이에요.</li>
+<li><strong>되풀이</strong>: 방금 만든 날짜에 하루를 더해 다음 줄을 만들어요. <code>WHERE day &lt; '2025-12-05'</code> 덕분에 5일을 만들고 나면 멈춰요. 이 조건이 없으면 끝없이 늘어나려고 하니 꼭 적어요.</li>
+<li><strong>올리기</strong>: <a href="sql-join.html">LEFT JOIN</a>이라 주문이 없는 날도 남아요. 하루를 자르는 조건은 2번에서 쓴 반열린 구간 그대로예요.</li>
+<li><strong>채우기</strong>: 주문이 없으면 SUM이 NULL이라 <a href="sql-coalesce.html">COALESCE</a>로 0을 넣어요. 건수는 <code>COUNT(*)</code>가 아니라 <code>COUNT(o.id)</code>로 세야 0이 나와요.</li>
+</ol>
+<figure>
+<svg viewBox="0 0 360 278" width="100%" role="img" aria-label="왼쪽에 12월 1일부터 5일까지의 달력, 오른쪽에 주문을 놓고 잇는 모습. 1일은 15000, 3일은 27000, 5일은 9000이 이어지고 2일과 4일은 주문이 없어 0이 된다">
+<text x="80" y="22">달력 (days)</text><text x="270" y="22">주문 합계</text>
+<rect class="h" x="20" y="34" width="120" height="36" rx="8"/><rect class="h" x="20" y="78" width="120" height="36" rx="8"/><rect class="h" x="20" y="122" width="120" height="36" rx="8"/><rect class="h" x="20" y="166" width="120" height="36" rx="8"/><rect class="h" x="20" y="210" width="120" height="36" rx="8"/>
+<text class="on" x="80" y="57">12-01</text><text class="on" x="80" y="101">12-02</text><text class="on" x="80" y="145">12-03</text><text class="on" x="80" y="189">12-04</text><text class="on" x="80" y="233">12-05</text>
+<rect class="b" x="200" y="34" width="140" height="36" rx="8"/><rect class="d" x="200" y="78" width="140" height="36" rx="8"/><rect class="b" x="200" y="122" width="140" height="36" rx="8"/><rect class="d" x="200" y="166" width="140" height="36" rx="8"/><rect class="b" x="200" y="210" width="140" height="36" rx="8"/>
+<text x="270" y="57">15000</text><text x="270" y="101">없음 → 0</text><text x="270" y="145">27000 (2건)</text><text x="270" y="189">없음 → 0</text><text x="270" y="233">9000</text>
+<path class="l" d="M144 52H196M144 140H196M144 228H196"/>
+<text x="180" y="270">달력이 기준이라 다섯 줄이 모두 남아요</text>
+</svg>
+<figcaption>그림 4. 달력을 왼쪽에 두고 주문을 이어 붙여요</figcaption>
+</figure>
+
+<h2 id="s7">7. 날짜 열을 함수로 감싸면 왜 느려질까</h2>
+<p>12월 주문은 <code>strftime('%Y-%m', ordered_at) = '2025-12'</code>로도 찾을 수 있어요. 결과는 같지만 데이터가 많아지면 차이가 나요. <strong>인덱스</strong>(값을 순서대로 정리해 둔 색인)를 만들고 비교해 볼게요.</p>
+<pre><code class="setup">CREATE INDEX idx_orders_at ON orders (ordered_at);</code></pre>
+<p>SQLite에서 쿼리 앞에 <code>EXPLAIN QUERY PLAN</code>을 붙이면 어떻게 찾을 계획인지 보여 줘요. 두 조건의 계획이에요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>WHERE 조건</th><th>실행 계획</th></tr></thead>
+<tbody>
+<tr><td><code>ordered_at &gt;= '2025-12-01' AND ordered_at &lt; '2026-01-01'</code></td><td>SEARCH orders USING INDEX idx_orders_at (ordered_at&gt;? AND ordered_at&lt;?)</td></tr>
+<tr><td><code>strftime('%Y-%m', ordered_at) = '2025-12'</code></td><td>SCAN orders</td></tr>
+</tbody>
+</table></div>
+<p><code>SEARCH</code>는 필요한 구간만 골라 읽는다는 뜻, <code>SCAN</code>은 처음부터 끝까지 훑는다는 뜻이에요. 인덱스에는 원래의 시각이 순서대로 정리돼 있지, <code>'2025-12'</code> 같은 가공된 값이 정리돼 있지는 않아요. 그래서 열을 함수로 감싸면 모든 줄을 하나하나 바꿔 봐야 해요.</p>
+<p>규칙은 간단해요. <strong>거를 때(WHERE)는 열을 그대로 두고 구간으로, 묶을 때(GROUP BY)는 함수로</strong> 쓰세요. 6번에서도 <code>date()</code>는 주문 열이 아니라 달력 쪽에만 씌웠어요.</p>
+
+<h2 id="s8">8. DB마다 다른 점</h2>
+<p>반열린 구간이라는 생각은 어느 DB에서나 통해요. 하지만 날짜 함수는 DB마다 이름이 꽤 달라요. SQLite 말고는 <strong>공식 문서로만 확인하고 실행해 보지는 않은 문법</strong>이에요. 표의 <code>x</code>는 날짜·시각 열이에요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>DB</th><th>그달의 첫날</th><th>'2025-12' 이름표</th><th>한 달 더하기</th></tr></thead>
+<tbody>
+<tr><td>SQLite</td><td><code>date(x, 'start of month')</code></td><td><code>strftime('%Y-%m', x)</code></td><td><code>date(x, '+1 month')</code></td></tr>
+<tr><td>MySQL 8.4</td><td><code>DATE_FORMAT(x, '%Y-%m-01')</code> (글자로 나와요)</td><td><code>DATE_FORMAT(x, '%Y-%m')</code></td><td><code>DATE_ADD(x, INTERVAL 1 MONTH)</code></td></tr>
+<tr><td>PostgreSQL</td><td><code>date_trunc('month', x)</code></td><td><code>to_char(x, 'YYYY-MM')</code></td><td><code>x + interval '1 month'</code></td></tr>
+<tr><td>Oracle</td><td><code>TRUNC(x, 'MM')</code></td><td><code>TO_CHAR(x, 'YYYY-MM')</code></td><td><code>ADD_MONTHS(x, 1)</code></td></tr>
+<tr><td>SQL Server</td><td><code>DATETRUNC(month, x)</code> (2022부터)</td><td><code>FORMAT(x, 'yyyy-MM')</code></td><td><code>DATEADD(month, 1, x)</code></td></tr>
+</tbody>
+</table></div>
+<p>날짜와 시각을 담는 자료형도 달라요. 특히 <strong>Oracle의 DATE</strong>는 이름과 달리 시, 분, 초까지 담아요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>DB</th><th>날짜와 시각을 담는 자료형</th><th>초의 소수점</th></tr></thead>
+<tbody>
+<tr><td>SQLite</td><td>전용 자료형 없음 (글자나 숫자로 저장)</td><td>저장한 모양대로</td></tr>
+<tr><td>MySQL 8.4</td><td><code>DATETIME</code>, <code>TIMESTAMP</code></td><td>기본은 없음, 지정하면 여섯 자리까지</td></tr>
+<tr><td>PostgreSQL</td><td><code>timestamp</code></td><td>여섯 자리(백만분의 1초)까지</td></tr>
+<tr><td>Oracle</td><td><code>DATE</code>, <code>TIMESTAMP</code></td><td>DATE는 초까지만</td></tr>
+<tr><td>SQL Server</td><td><code>datetime2</code> (새 작업에 권장)</td><td>일곱 자리까지</td></tr>
+</tbody>
+</table></div>
+<p>3번의 12월 조회를 다른 DB에 맞춰 적으면 이런 모양이에요. <strong>실행해 보지 않은 문법</strong>이에요.</p>
+<pre><code class="other-db">-- MySQL
+WHERE ordered_at &gt;= '2025-12-01'
+  AND ordered_at &lt; '2025-12-01' + INTERVAL 1 MONTH
+
+-- PostgreSQL
+WHERE ordered_at &gt;= date '2025-12-01'
+  AND ordered_at &lt; date '2025-12-01' + interval '1 month'
+
+-- Oracle
+WHERE ordered_at &gt;= DATE '2025-12-01'
+  AND ordered_at &lt; ADD_MONTHS(DATE '2025-12-01', 1)
+
+-- SQL Server
+WHERE ordered_at &gt;= '20251201'
+  AND ordered_at &lt; DATEADD(month, 1, '20251201')</code></pre>
+<p>6번의 달력도 DB마다 만드는 법이 달라요. MySQL 문서에는 <code>WITH RECURSIVE</code>로 날짜를 이어 만드는 예제가 있고, PostgreSQL에는 시작, 끝, 간격만 주면 되는 <code>generate_series</code> 함수가 있어요.</p>
+
+<h2 id="s9">9. 자주 하는 실수</h2>
+<h3>실수 1. 끝을 23:59:59로 적기</h3>
+<p>BETWEEN의 문제를 알고 나면 <code>'2025-12-31 23:59:59'</code>까지로 고치고 싶어져요. 초 단위로만 저장한다면 맞지만, 소수점 초까지 저장하는 열이라면 마지막 1초에 틈이 생겨요. 결과의 1은 참, 0은 거짓이에요.</p>
+<pre><code class="run">SELECT
+  '2025-12-31 23:59:59.500' &lt;= '2025-12-31 23:59:59' AS old_way,
+  '2025-12-31 23:59:59.500' &lt; '2026-01-01' AS half_open;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>old_way</th><th>half_open</th></tr></thead>
+<tbody><tr><td>0</td><td>1</td></tr></tbody>
+</table></div>
+<p>그렇다고 <code>.999</code>를 붙이는 것도 안전하지 않아요. SQL Server 문서를 보면 <code>datetime</code> 형은 소수점 초를 .000, .003, .007 단위로 반올림해서, 23:59:59.999가 <strong>다음 날 0시</strong>로 저장돼요. 이번에는 거꾸로 1월 1일 0시 주문까지 딸려 올 수 있어요. 마지막 순간을 찾으려 애쓰지 말고, <strong>다음 구간의 첫 순간보다 작다</strong>고 적으세요.</p>
+<h3>실수 2. 월만 떼어서 묶기</h3>
+<p>월별 집계에 <code>%m</code>만 쓴 <strong>잘못된</strong> 쿼리예요.</p>
+<pre><code class="run">SELECT strftime('%m', ordered_at) AS mm,
+  COUNT(*) AS order_count,
+  SUM(amount) AS total
+FROM orders
+GROUP BY strftime('%m', ordered_at)
+ORDER BY mm;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>mm</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>01</td><td>2</td><td>16000</td></tr><tr><td>11</td><td>2</td><td>20000</td></tr><tr><td>12</td><td>6</td><td>75000</td></tr></tbody>
+</table></div>
+<p>12월이 62000원이 아니라 75000원이 됐어요. 2024년 12월의 13000원이 섞인 거예요. 순서도 1월이 맨 앞으로 왔고요. 데이터가 1년 치뿐일 때는 멀쩡해 보이다가 해가 바뀌면 틀리기 시작해요. 5번처럼 <strong>연도와 함께</strong> <code>'%Y-%m'</code>으로 묶으세요. "해마다 12월은 어땠나"처럼 일부러 합칠 때만 월을 따로 써요.</p>
+<h3>실수 3. 말일에 한 달을 더하기</h3>
+<p>1월 31일의 한 달 뒤는 며칠일까요? 2월 31일은 없으니 어딘가로 옮겨야 하는데, DB마다 답이 달라요.</p>
+<pre><code class="run">SELECT
+  date('2026-01-31', '+1 month') AS plus_month,
+  date('2026-01-31', '+1 month', 'floor') AS with_floor,
+  date('2026-01-31', 'start of month', '+1 month') AS next_first;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>plus_month</th><th>with_floor</th><th>next_first</th></tr></thead>
+<tbody><tr><td>2026-03-03</td><td>2026-02-28</td><td>2026-02-01</td></tr></tbody>
+</table></div>
+<p>SQLite는 기본적으로 넘친 날수만큼 뒤로 밀어서 <strong>3월 3일</strong>이 돼요. <code>'floor'</code>를 덧붙이면 2월의 마지막 날로 맞춰 줘요(예전 버전의 SQLite에서는 안 될 수 있어요). 반면 MySQL, PostgreSQL, Oracle, SQL Server는 문서에 따르면 처음부터 <strong>2월의 마지막 날</strong>로 맞춰요. 달 단위 구간이 필요하다면 세 번째 열처럼 <strong>먼저 그달의 첫날로 당긴 뒤에</strong> 달을 더하세요. 1일은 어느 달에나 있으니 헷갈릴 일이 없어요.</p>
+<h3>실수 4. 날짜 글자의 모양이 제각각일 때</h3>
+<p>SQLite처럼 날짜를 글자로 저장하면 비교도 글자로 해요. 앞에서부터 한 글자씩 견주기 때문에 모양이 다르면 순서가 뒤집혀요.</p>
+<pre><code class="run">SELECT
+  '2025-9-5' &lt; '2025-12-01' AS sept_is_earlier,
+  '2025-09-05' &lt; '2025-12-01' AS sept_is_earlier_fixed;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sept_is_earlier</th><th>sept_is_earlier_fixed</th></tr></thead>
+<tbody><tr><td>0</td><td>1</td></tr></tbody>
+</table></div>
+<p>9월이 12월보다 먼저인데 첫 번째 답은 거짓(0)이에요. 여섯 번째 글자에서 <code>9</code>와 <code>1</code>을 견주어 9가 더 크다고 봤거든요. 월과 일은 늘 <strong>두 자리</strong>로 맞춰 저장하세요. 날짜 전용 자료형이 있는 DB라면 글자 대신 그 자료형을 쓰는 것이 근본적인 해결책이에요.</p>
+
+<h2 id="s10">10. 실무 팁</h2>
+<ul>
+<li><strong>"오늘"은 어느 나라의 오늘인지 확인하세요.</strong> SQLite의 <code>date('now')</code>는 한국 시각이 아니라 <strong>UTC</strong>(세계 표준시)를 써요. 한국은 UTC보다 9시간 빨라서, 아침 9시 전에 실행하면 어제 날짜가 나와요. 한국 날짜가 필요하면 <code>date('now', '+9 hours')</code>로 적어요.</li>
+<li><strong>저장된 시각이 UTC라면 묶기 전에 옮기세요.</strong> 아래처럼 UTC로는 12월 31일 오후인 주문이 한국에서는 이미 새해예요. 그대로 묶으면 12월 매출에 들어가 버려요.</li>
+</ul>
+<pre><code class="run">SELECT
+  '2025-12-31 15:30:00' AS utc_time,
+  datetime('2025-12-31 15:30:00', '+9 hours') AS seoul_time;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>utc_time</th><th>seoul_time</th></tr></thead>
+<tbody><tr><td>2025-12-31 15:30:00</td><td>2026-01-01 00:30:00</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>거를 때는 반대로 구간의 양 끝을 옮기세요.</strong> UTC로 저장된 열에서 한국의 12월을 찾는다면 <code>'2025-11-30 15:00:00'</code> 이상, <code>'2025-12-31 15:00:00'</code> 미만이에요. 열을 감싸지 않으니 7번의 규칙도 지켜져요.</li>
+<li><strong>경계에 있는 데이터를 눈으로 확인하세요.</strong> 구간 안의 첫 시각과 마지막 시각을 함께 뽑아 보면 빠진 날이 금방 드러나요.</li>
+</ul>
+<pre><code class="run">SELECT MIN(ordered_at) AS first_order,
+  MAX(ordered_at) AS last_order
+FROM orders
+WHERE ordered_at &gt;= '2025-12-01'
+  AND ordered_at &lt; '2026-01-01';</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>first_order</th><th>last_order</th></tr></thead>
+<tbody><tr><td>2025-12-01 00:00:00</td><td>2025-12-31 16:20:00</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>보고서에는 기간의 뜻을 적어 두세요.</strong> "12월 1일 0시부터 1월 1일 0시 전까지, 한국 시각 기준"처럼 한 줄만 남겨도 숫자가 서로 다를 때 원인을 찾기 쉬워요.</li>
+</ul>
+
+<h2 id="s11">11. 연습 문제</h2>
+<p><strong>1.</strong> 2025년 <strong>11월</strong> 주문의 번호, 시각, 금액을 시간 순서로 조회하세요. 12월 1일 0시 주문이 섞이면 안 돼요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT id, ordered_at, amount
+FROM orders
+WHERE ordered_at &gt;= '2025-11-01'
+  AND ordered_at &lt; '2025-12-01'
+ORDER BY ordered_at;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>ordered_at</th><th>amount</th></tr></thead>
+<tbody><tr><td>2</td><td>2025-11-05 10:20:00</td><td>12000</td></tr><tr><td>3</td><td>2025-11-30 21:10:00</td><td>8000</td></tr></tbody>
+</table></div>
+<p>끝을 <code>&lt; '2025-12-01'</code>로 적어서 4번 주문은 빠지고, 11월 30일 밤의 3번 주문은 남았어요.</p></details>
+<p><strong>2.</strong> 2025년 <strong>4분기</strong>(10월부터 12월)의 주문 건수와 합계를 구하세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT COUNT(*) AS order_count, SUM(amount) AS total
+FROM orders
+WHERE ordered_at &gt;= '2025-10-01'
+  AND ordered_at &lt; '2026-01-01';</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>7</td><td>82000</td></tr></tbody>
+</table></div>
+<p>길이가 석 달로 늘어도 방법은 같아요. 시작하는 첫날 이상, 다음 분기 첫날 미만이에요. 11월 20000원과 12월 62000원을 더한 값이에요.</p></details>
+<p><strong>3.</strong> 2025년 12월에 <strong>주문이 있었던 날</strong>만 날짜별 건수와 합계를 구하세요. 거르기와 묶기에 각각 어떤 방법을 쓸지 생각해 보세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT date(ordered_at) AS day,
+  COUNT(*) AS order_count,
+  SUM(amount) AS total
+FROM orders
+WHERE ordered_at &gt;= '2025-12-01'
+  AND ordered_at &lt; '2026-01-01'
+GROUP BY date(ordered_at)
+ORDER BY day;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>day</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>1</td><td>15000</td></tr><tr><td>2025-12-03</td><td>2</td><td>27000</td></tr><tr><td>2025-12-05</td><td>1</td><td>9000</td></tr><tr><td>2025-12-31</td><td>1</td><td>11000</td></tr></tbody>
+</table></div>
+<p><code>date()</code>에 날짜·시각을 넣으면 시각을 떼고 날짜만 남겨요. 거를 때는 열을 그대로 두고, 묶을 때만 함수를 썼어요.</p></details>
+<p><strong>4.</strong> (도전) 2025년 11월부터 2026년 2월까지 <strong>지영</strong>의 월별 주문 건수와 합계를 구하세요. 주문이 없는 달도 0으로 나와야 해요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">WITH RECURSIVE months(first_day) AS (
+  SELECT '2025-11-01'
+  UNION ALL
+  SELECT date(first_day, '+1 month')
+  FROM months
+  WHERE first_day &lt; '2026-02-01'
+)
+SELECT strftime('%Y-%m', m.first_day) AS ym,
+  COUNT(o.id) AS order_count,
+  COALESCE(SUM(o.amount), 0) AS total
+FROM months m
+LEFT JOIN orders o
+  ON o.ordered_at &gt;= m.first_day
+ AND o.ordered_at &lt; date(m.first_day, '+1 month')
+ AND o.customer = '지영'
+GROUP BY m.first_day
+ORDER BY m.first_day;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>ym</th><th>order_count</th><th>total</th></tr></thead>
+<tbody><tr><td>2025-11</td><td>1</td><td>12000</td></tr><tr><td>2025-12</td><td>1</td><td>9000</td></tr><tr><td>2026-01</td><td>1</td><td>10000</td></tr><tr><td>2026-02</td><td>0</td><td>0</td></tr></tbody>
+</table></div>
+<p>달력을 하루 대신 한 달씩 늘렸어요. 매달 1일에서만 더하니 실수 3도 피해 가요. 지영을 고르는 조건은 <strong>ON 안에</strong> 있어야 해요. <code>WHERE o.customer = '지영'</code>으로 옮기면 주문이 없는 2월은 customer가 NULL이라 줄째로 사라져요.</p></details>
+
+<h2 id="s12">12. 핵심 요약</h2>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>하고 싶은 것</th><th>적는 법 (SQLite)</th></tr></thead>
+<tbody>
+<tr><td>12월 3일 하루</td><td><code>x &gt;= '2025-12-03' AND x &lt; '2025-12-04'</code></td></tr>
+<tr><td>12월 한 달</td><td><code>x &gt;= '2025-12-01' AND x &lt; '2026-01-01'</code></td></tr>
+<tr><td>그달의 첫날</td><td><code>date(x, 'start of month')</code></td></tr>
+<tr><td>월별로 묶기</td><td><code>GROUP BY strftime('%Y-%m', x)</code></td></tr>
+<tr><td>빈 날짜 채우기</td><td><code>WITH RECURSIVE</code>로 만든 달력 + <code>LEFT JOIN</code></td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>날짜만 적으면 하루가 아니라 그날 0시예요.</li>
+<li>기간은 "시작 이상, 다음 시작 미만"으로 잘라요. 시각이 섞인 열에 BETWEEN을 쓰면 마지막 날이 빠져요.</li>
+<li>거를 때는 열을 그대로, 묶을 때는 연도까지 넣은 이름표로 해요.</li>
+</ul>
+<h2>참고한 공식 문서</h2>
+<ul>
+<li><a href="https://www.sqlite.org/lang_datefunc.html">SQLite: Date And Time Functions</a></li>
+<li><a href="https://www.sqlite.org/datatype3.html">SQLite: Datatypes In SQLite</a></li>
+<li><a href="https://www.sqlite.org/lang_expr.html">SQLite: SQL Language Expressions (BETWEEN)</a></li>
+<li><a href="https://www.sqlite.org/lang_with.html">SQLite: The WITH Clause</a></li>
+<li><a href="https://sqlite.org/eqp.html">SQLite: EXPLAIN QUERY PLAN</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/comparison-operators.html">MySQL 8.4: Comparison Functions and Operators (BETWEEN)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-functions.html">MySQL 8.4: Date and Time Functions</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-type-conversion.html">MySQL 8.4: Conversion Between Date and Time Types</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/fractional-seconds.html">MySQL 8.4: Fractional Seconds in Time Values</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/with.html">MySQL 8.4: WITH (Date Series Generation)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-datetime.html">PostgreSQL: Date/Time Functions and Operators</a></li>
+<li><a href="https://www.postgresql.org/docs/current/datatype-datetime.html">PostgreSQL: Date/Time Types</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-comparison.html">PostgreSQL: Comparison Functions and Operators (BETWEEN)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-formatting.html">PostgreSQL: Data Type Formatting Functions (to_char)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-srf.html">PostgreSQL: Set Returning Functions (generate_series)</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/nlspg/datetime-data-types-and-time-zone-support.html">Oracle 26ai: Datetime Data Types and Time Zone Support</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/Literals.html">Oracle 26ai: Literals (DATE)</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/TRUNC-date.html">Oracle 26ai: TRUNC (datetime)</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/TO_CHAR-datetime.html">Oracle 26ai: TO_CHAR (datetime)</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ADD_MONTHS.html">Oracle 26ai: ADD_MONTHS</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/between-transact-sql?view=sql-server-ver16">SQL Server: BETWEEN</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetime-transact-sql?view=sql-server-ver17">SQL Server: datetime</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/datetime2-transact-sql?view=sql-server-ver17">SQL Server: datetime2</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/datetrunc-transact-sql?view=sql-server-ver17">SQL Server: DATETRUNC</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/dateadd-transact-sql?view=sql-server-ver17">SQL Server: DATEADD</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/format-transact-sql?view=sql-server-ver17">SQL Server: FORMAT</a></li>
+</ul>
+</main></body></html>
