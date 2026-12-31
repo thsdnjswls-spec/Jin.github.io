@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>누적 합계와 전월 대비 증감: 윈도 함수로 흐름 읽기 - Jin의 지식창고</title><link rel="stylesheet" href="style.css?v=2">
+<style>
+figure{margin:24px auto;max-width:440px;text-align:center}
+figcaption{font-size:15px}
+svg text{fill:var(--ink);font-size:15px;text-anchor:middle}
+svg .b{fill:var(--box);stroke:#8a90a3}
+svg .h{fill:var(--hi);stroke:#8a90a3}
+svg .d{fill:var(--box);stroke:#8a90a3;stroke-dasharray:4 3}
+svg text.on{fill:var(--hiink)}
+svg .l{fill:none;stroke:var(--ink);stroke-width:2}
+svg .p{fill:var(--ink)}
+svg .o{fill:var(--box);stroke:var(--ink);stroke-width:2}
+.left td{text-align:left}
+.result td{white-space:nowrap}
+main{overflow-wrap:anywhere}
+table{overflow-wrap:normal}
+</style></head>
+<body>
+<header><a href="index.html">Jin의 지식창고</a><nav><a href="index.html">최신 글</a><a href="list.html?c=sql">SQL 자료실</a><a href="about.html">소개</a></nav></header>
+<main>
+<h1>SQL 열두 번째 걸음: 누적 합계와 전월 대비 증감, 윈도 함수로 흐름 읽기</h1>
+<p><strong>난이도: 중급</strong> (<a href="sql-window-rank.html">순위 매기기 편</a>에서 OVER와 PARTITION BY를 봤고, 이제 "지금까지 얼마", "지난달보다 얼마"를 구하고 싶은 분)</p>
+<div class="card"><strong>이 글에서 배울 내용</strong><span>① 통장 잔액처럼 한 줄씩 쌓이는 누적 합계 구하는 법<br>② LAG로 바로 앞 줄을 불러와 증감액과 증감률 구하는 법<br>③ 최근 3일 평균을 구하고, 같은 날짜와 빠진 날짜 때문에 틀어지는 숫자를 막는 법</span></div>
+<p>통장을 펼치면 줄마다 "입출금 금액"과 "잔액"이 나란히 적혀 있어요. 금액은 그 줄만의 이야기이고, 잔액은 <strong>첫 줄부터 지금 줄까지의 이야기</strong>예요. 데이터베이스에는 대개 금액만 저장돼 있어요. 그래서 잔액 같은 숫자는 우리가 계산해야 해요.</p>
+<p>오늘 배울 것은 바로 이렇게 <strong>다른 줄을 돌아보며</strong> 계산하는 방법이에요. 이런 일을 할 때 써요.</p>
+<ul>
+<li>이번 달 매출이 목표에 얼마나 다가갔는지 날마다 쌓아 볼 때</li>
+<li>지난달과 비교해 몇 퍼센트 늘었는지 보고할 때</li>
+<li>들쭉날쭉한 하루 매출을 며칠 평균으로 매끄럽게 만들어 볼 때</li>
+</ul>
+<h2>목차</h2>
+<ul>
+<li><a href="#s1">1. 누적 합계: 통장 잔액 만들기</a></li>
+<li><a href="#s2">2. 같은 날 두 건이면 잔액이 이상해져요</a></li>
+<li><a href="#s3">3. LAG: 바로 앞 줄 불러오기</a></li>
+<li><a href="#s4">4. 실무형 1: 전월 대비 증감률</a></li>
+<li><a href="#s5">5. 실무형 2: 최근 3일 이동 평균</a></li>
+<li><a href="#s6">6. 실무형 3: 목표를 처음 넘은 날 찾기</a></li>
+<li><a href="#s7">7. DB마다 다른 점</a></li>
+<li><a href="#s8">8. 자주 하는 실수</a></li>
+<li><a href="#s9">9. 실무 팁</a></li>
+<li><a href="#s10">10. 연습 문제</a></li>
+<li><a href="#s11">11. 핵심 요약</a></li>
+</ul>
+
+<h2>0. 준비: 연습용 데이터</h2>
+<p>표 세 개를 써요. 첫 번째는 용돈 통장이에요. <code>amount</code>가 양수면 들어온 돈, 음수면 나간 돈(원)이에요. <strong>12월 3일에 두 건</strong>이 있다는 점을 기억해 두세요.</p>
+<h3>wallet (용돈 통장)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>tx_date</th><th>memo</th><th>amount</th></tr></thead>
+<tbody><tr><td>1</td><td>2025-12-01</td><td>용돈</td><td>50000</td></tr><tr><td>2</td><td>2025-12-03</td><td>떡볶이</td><td>-6000</td></tr><tr><td>3</td><td>2025-12-03</td><td>교통카드</td><td>-10000</td></tr><tr><td>4</td><td>2025-12-06</td><td>책</td><td>-15000</td></tr><tr><td>5</td><td>2025-12-10</td><td>중고 판매</td><td>20000</td></tr></tbody>
+</table></div>
+<p>두 번째는 작은 가게의 하루 매출(원)이에요. <strong>12월 4일은 쉬는 날</strong>이라 줄이 없어요.</p>
+<h3>daily_sales (하루 매출)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td></tr><tr><td>2025-12-02</td><td>30000</td></tr><tr><td>2025-12-03</td><td>20000</td></tr><tr><td>2025-12-05</td><td>70000</td></tr><tr><td>2025-12-06</td><td>60000</td></tr><tr><td>2025-12-07</td><td>20000</td></tr></tbody>
+</table></div>
+<p>세 번째는 지점별 월 매출(만 원)이에요. <code>ym</code>은 연도와 월이에요. <strong>부산점은 11월에 공사로 쉬어서</strong> 줄이 두 개뿐이에요.</p>
+<h3>monthly_sales (지점별 월 매출)</h3>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>ym</th><th>amount</th></tr></thead>
+<tbody><tr><td>강남</td><td>2025-10</td><td>100</td></tr><tr><td>강남</td><td>2025-11</td><td>120</td></tr><tr><td>강남</td><td>2025-12</td><td>90</td></tr><tr><td>홍대</td><td>2025-10</td><td>80</td></tr><tr><td>홍대</td><td>2025-11</td><td>80</td></tr><tr><td>홍대</td><td>2025-12</td><td>100</td></tr><tr><td>부산</td><td>2025-10</td><td>50</td></tr><tr><td>부산</td><td>2025-12</td><td>70</td></tr></tbody>
+</table></div>
+<details><summary>연습용 표 만들기 코드</summary><pre><code class="setup">CREATE TABLE wallet (id INTEGER PRIMARY KEY, tx_date DATE, memo VARCHAR(20), amount INTEGER);
+INSERT INTO wallet VALUES
+  (1,'2025-12-01','용돈',50000),
+  (2,'2025-12-03','떡볶이',-6000),
+  (3,'2025-12-03','교통카드',-10000),
+  (4,'2025-12-06','책',-15000),
+  (5,'2025-12-10','중고 판매',20000);
+CREATE TABLE daily_sales (sale_date DATE PRIMARY KEY, amount INTEGER);
+INSERT INTO daily_sales VALUES
+  ('2025-12-01',10000),
+  ('2025-12-02',30000),
+  ('2025-12-03',20000),
+  ('2025-12-05',70000),
+  ('2025-12-06',60000),
+  ('2025-12-07',20000);
+CREATE TABLE monthly_sales (branch VARCHAR(20), ym CHAR(7), amount INTEGER, PRIMARY KEY (branch, ym));
+INSERT INTO monthly_sales VALUES
+  ('강남','2025-10',100),
+  ('강남','2025-11',120),
+  ('강남','2025-12',90),
+  ('홍대','2025-10',80),
+  ('홍대','2025-11',80),
+  ('홍대','2025-12',100),
+  ('부산','2025-10',50),
+  ('부산','2025-12',70);</code></pre></details>
+<p>이 글의 결과 표는 모두 SQLite 3.55.0에서 실행해 확인했어요. SQLite 전용 날짜 함수가 든 예제를 뺀 나머지는 PostgreSQL 16에서도 돌려서 같은 결과가 나오는지 견줘 봤어요. 실행해 보지 않은 문법에는 따로 표시해 둘게요.</p>
+
+<h2 id="s1">1. 누적 합계: 통장 잔액 만들기</h2>
+<p><strong>윈도 함수</strong>는 줄을 합치지 않고 그대로 둔 채, 줄마다 다른 줄을 내다보며 계산하는 함수예요. 순위 편에서는 순위를 매기는 데 썼는데, <code>SUM</code>이나 <code>AVG</code> 같은 집계 함수도 뒤에 <code>OVER</code>를 붙이면 윈도 함수가 돼요. 먼저 괄호 안을 비운 것과 순서를 적은 것을 나란히 볼게요.</p>
+<pre><code class="run">SELECT id, memo, amount,
+  SUM(amount) OVER () AS total,
+  SUM(amount) OVER (ORDER BY id) AS balance
+FROM wallet
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>memo</th><th>amount</th><th>total</th><th>balance</th></tr></thead>
+<tbody><tr><td>1</td><td>용돈</td><td>50000</td><td>39000</td><td>50000</td></tr><tr><td>2</td><td>떡볶이</td><td>-6000</td><td>39000</td><td>44000</td></tr><tr><td>3</td><td>교통카드</td><td>-10000</td><td>39000</td><td>34000</td></tr><tr><td>4</td><td>책</td><td>-15000</td><td>39000</td><td>19000</td></tr><tr><td>5</td><td>중고 판매</td><td>20000</td><td>39000</td><td>39000</td></tr></tbody>
+</table></div>
+<ul>
+<li><code>OVER ()</code>: 조건이 없으니 모든 줄을 내다봐요. 다섯 줄 모두 전체 합계인 39000이에요.</li>
+<li><code>OVER (ORDER BY id)</code>: 순서가 생기면 <strong>첫 줄부터 지금 줄까지만</strong> 더해요. 그래서 줄마다 잔액이 달라지고, 마지막 줄에서 전체 합계와 같아져요.</li>
+</ul>
+<p><code>ORDER BY</code> 하나로 "전체"가 "지금까지"로 바뀐다는 점이 중요해요. 각 줄이 내다보는 범위를 <strong>프레임</strong>이라고 불러요. 창문에 달린 틀(frame)을 떠올리면 쉬워요. 순서를 적으면 이 틀이 한 줄 내려갈 때마다 한 줄씩 커져요.</p>
+<figure>
+<svg viewBox="0 0 360 300" width="100%" role="img" aria-label="통장 다섯 줄과 줄마다 내다보는 범위. 1번 줄은 1번만 더해 50000, 3번 줄은 1번부터 3번까지 더해 34000, 5번 줄은 다섯 줄을 모두 더해 39000이 된다">
+<text x="62" y="22">금액</text><text x="160" y="22">1번 줄</text><text x="236" y="22">3번 줄</text><text x="312" y="22">5번 줄</text>
+<rect class="b" x="6" y="34" width="112" height="36" rx="8"/><rect class="b" x="6" y="78" width="112" height="36" rx="8"/><rect class="b" x="6" y="122" width="112" height="36" rx="8"/><rect class="b" x="6" y="166" width="112" height="36" rx="8"/><rect class="b" x="6" y="210" width="112" height="36" rx="8"/>
+<text x="62" y="57">+50000</text><text x="62" y="101">-6000</text><text x="62" y="145">-10000</text><text x="62" y="189">-15000</text><text x="62" y="233">+20000</text>
+<rect class="h" x="130" y="34" width="60" height="36" rx="8"/><rect class="h" x="206" y="34" width="60" height="124" rx="8"/><rect class="h" x="282" y="34" width="60" height="212" rx="8"/>
+<text class="on" x="160" y="57">1줄</text><text class="on" x="236" y="101">3줄</text><text class="on" x="312" y="145">5줄</text>
+<text x="62" y="278">잔액</text><text x="160" y="278">50000</text><text x="236" y="278">34000</text><text x="312" y="278">39000</text>
+</svg>
+<figcaption>그림 1. 노란 칸이 그 줄의 프레임이에요. 아래로 갈수록 한 줄씩 커져요</figcaption>
+</figure>
+
+<h2 id="s2">2. 같은 날 두 건이면 잔액이 이상해져요</h2>
+<p>이번에는 번호 대신 날짜로 순서를 정해 볼게요. 자연스러운 생각이지만 함정이 있어요. 프레임을 적지 않은 것과 <code>ROWS</code>로 직접 적은 것을 비교해 보세요.</p>
+<pre><code class="run">SELECT id, tx_date, amount,
+  SUM(amount) OVER (ORDER BY tx_date) AS by_default,
+  SUM(amount) OVER (
+    ORDER BY tx_date, id
+    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+  ) AS by_rows
+FROM wallet
+ORDER BY id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>tx_date</th><th>amount</th><th>by_default</th><th>by_rows</th></tr></thead>
+<tbody><tr><td>1</td><td>2025-12-01</td><td>50000</td><td>50000</td><td>50000</td></tr><tr><td>2</td><td>2025-12-03</td><td>-6000</td><td>34000</td><td>44000</td></tr><tr><td>3</td><td>2025-12-03</td><td>-10000</td><td>34000</td><td>34000</td></tr><tr><td>4</td><td>2025-12-06</td><td>-15000</td><td>19000</td><td>19000</td></tr><tr><td>5</td><td>2025-12-10</td><td>20000</td><td>39000</td><td>39000</td></tr></tbody>
+</table></div>
+<p>2번 줄을 보세요. 50000원에서 떡볶이 6000원을 썼으니 잔액은 44000원이어야 하는데, <code>by_default</code>는 34000원이에요. 아직 나오지 않은 교통카드 10000원까지 미리 뺀 거예요.</p>
+<p>프레임을 적지 않으면 DB는 <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>를 써요. 다섯 DB의 문서가 모두 같아요. 여기서 <strong>RANGE는 줄이 아니라 값을 기준으로</strong> 범위를 정해요. 12월 3일이 두 줄이면 "12월 3일까지"에는 두 줄이 다 들어가죠. 이렇게 순서 기준의 값이 같은 줄들을 문서에서는 <strong>동료 행</strong>(peer)이라고 해요.</p>
+<figure>
+<svg viewBox="0 0 360 262" width="100%" role="img" aria-label="2번 줄의 잔액을 구할 때 두 방법의 범위 비교. ROWS는 1번과 2번 줄만 담아 44000이고, RANGE는 날짜가 같은 3번 줄까지 담아 34000이다">
+<text x="90" y="22">ROWS (줄 기준)</text><text x="270" y="22">RANGE (값 기준)</text>
+<rect class="h" x="10" y="36" width="160" height="40" rx="8"/><rect class="h" x="10" y="84" width="160" height="40" rx="8"/><rect class="d" x="10" y="132" width="160" height="40" rx="8"/>
+<text class="on" x="90" y="61">12-01  +50000</text><text class="on" x="90" y="109">12-03  -6000</text><text x="90" y="157">12-03  -10000</text>
+<rect class="h" x="190" y="36" width="160" height="40" rx="8"/><rect class="h" x="190" y="84" width="160" height="40" rx="8"/><rect class="h" x="190" y="132" width="160" height="40" rx="8"/>
+<text class="on" x="270" y="61">12-01  +50000</text><text class="on" x="270" y="109">12-03  -6000</text><text class="on" x="270" y="157">12-03  -10000</text>
+<text x="90" y="204">= 44000</text><text x="270" y="204">= 34000</text>
+<text x="180" y="244">둘 다 두 번째 줄에서 본 범위예요</text>
+</svg>
+<figcaption>그림 2. RANGE는 날짜가 같은 줄을 한꺼번에 담아요</figcaption>
+</figure>
+<p>두 번째 방식의 문장을 뜯어보면 이래요.</p>
+<ul>
+<li><code>ROWS</code>: 값이 아니라 <strong>줄 수</strong>로 세겠다는 뜻이에요.</li>
+<li><code>UNBOUNDED PRECEDING</code>: "앞쪽으로 끝까지", 즉 맨 첫 줄이에요.</li>
+<li><code>CURRENT ROW</code>: 지금 보고 있는 줄이에요.</li>
+<li><code>ORDER BY tx_date, id</code>: 날짜가 같을 때 누가 먼저인지 <code>id</code>로 정해요. 이것이 없으면 떡볶이와 교통카드 중 무엇이 먼저 빠질지 정해지지 않아요.</li>
+</ul>
+<p>기본값이 틀렸다는 말은 아니에요. "그날 장사를 마친 뒤의 잔액"이 궁금하다면 같은 날이 같은 값인 <code>by_default</code>가 맞아요. <strong>거래 한 건마다의 잔액</strong>이 필요하면 ROWS와 겹치지 않는 순서를 함께 쓰세요.</p>
+
+<h2 id="s3">3. LAG: 바로 앞 줄 불러오기</h2>
+<p>이번에는 쌓지 않고 <strong>비교</strong>해 볼게요. <code>LAG(열)</code>은 정해진 순서에서 바로 앞 줄의 값을 가져와요. 영어로 "뒤처지다"라는 뜻이에요. 반대로 뒷줄을 가져오는 함수는 <code>LEAD</code>예요.</p>
+<pre><code class="run">SELECT branch, ym, amount,
+  LAG(amount) OVER (PARTITION BY branch ORDER BY ym) AS prev_amount
+FROM monthly_sales
+WHERE branch IN ('강남', '홍대')
+ORDER BY branch, ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>ym</th><th>amount</th><th>prev_amount</th></tr></thead>
+<tbody><tr><td>강남</td><td>2025-10</td><td>100</td><td>NULL</td></tr><tr><td>강남</td><td>2025-11</td><td>120</td><td>100</td></tr><tr><td>강남</td><td>2025-12</td><td>90</td><td>120</td></tr><tr><td>홍대</td><td>2025-10</td><td>80</td><td>NULL</td></tr><tr><td>홍대</td><td>2025-11</td><td>80</td><td>80</td></tr><tr><td>홍대</td><td>2025-12</td><td>100</td><td>80</td></tr></tbody>
+</table></div>
+<figure>
+<svg viewBox="0 0 360 226" width="100%" role="img" aria-label="강남점의 10월 100, 11월 120, 12월 90이 한 줄씩 아래로 밀려 앞 달 매출 열이 되는 모습. 10월의 앞 달은 비어 있고, 11월은 100, 12월은 120이다">
+<text x="40" y="22">월</text><text x="140" y="22">매출</text><text x="300" y="22">앞 줄 (LAG)</text>
+<text x="40" y="60">10월</text><text x="40" y="112">11월</text><text x="40" y="164">12월</text>
+<rect class="b" x="90" y="36" width="100" height="38" rx="8"/><rect class="b" x="90" y="88" width="100" height="38" rx="8"/><rect class="b" x="90" y="140" width="100" height="38" rx="8"/>
+<text x="140" y="60">100</text><text x="140" y="112">120</text><text x="140" y="164">90</text>
+<rect class="d" x="250" y="36" width="100" height="38" rx="8"/><rect class="h" x="250" y="88" width="100" height="38" rx="8"/><rect class="h" x="250" y="140" width="100" height="38" rx="8"/>
+<text x="300" y="60">NULL</text><text class="on" x="300" y="112">100</text><text class="on" x="300" y="164">120</text>
+<path class="l" d="M194 58L244 102M194 110L244 154M230 100L244 102L240 88M230 152L244 154L240 140"/>
+<text x="180" y="212">첫 줄은 앞이 없어서 비어 있어요</text>
+</svg>
+<figcaption>그림 3. 매출 열을 한 칸 아래로 밀어 옆에 붙인 모양이에요</figcaption>
+</figure>
+<p><code>PARTITION BY branch</code>는 지점마다 칸막이를 쳐요. 그래서 홍대점의 10월은 강남점의 12월을 가져오지 않고 <strong>NULL</strong>(값 없음)이 돼요. 이제 앞 줄과 지금 줄이 한 줄에 나란히 있으니, 빼기만 하면 증감액이 나와요.</p>
+<p>LAG에는 값을 두 개 더 적을 수 있어요. <code>LAG(amount, 12)</code>는 열두 줄 앞을 가져오고, <code>LAG(amount, 1, 0)</code>은 앞 줄이 없을 때 NULL 대신 0을 줘요. 다만 0으로 채우면 첫 달 증감이 "매출 전부가 늘어난 것"으로 나오니, 비교할 대상이 없다는 뜻이라면 NULL로 두는 편이 정직해요.</p>
+
+<h2 id="s4">4. 실무형 1: 전월 대비 증감률</h2>
+<p>보고서에 가장 자주 쓰는 모양이에요. 앞 달 매출을 먼저 구해 <code>WITH</code>로 이름을 붙이고, 그 결과로 증감액과 증감률을 계산해요. WITH는 <a href="sql-subquery.html#s5">서브쿼리 글</a>에서 다뤘어요.</p>
+<pre><code class="run">WITH compared AS (
+  SELECT branch, ym, amount,
+    LAG(amount) OVER (PARTITION BY branch ORDER BY ym) AS prev_amount
+  FROM monthly_sales
+  WHERE branch IN ('강남', '홍대')
+)
+SELECT branch, ym, amount,
+  amount - prev_amount AS diff,
+  ROUND(100.0 * (amount - prev_amount) / NULLIF(prev_amount, 0), 1) AS diff_pct
+FROM compared
+ORDER BY branch, ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>ym</th><th>amount</th><th>diff</th><th>diff_pct</th></tr></thead>
+<tbody><tr><td>강남</td><td>2025-10</td><td>100</td><td>NULL</td><td>NULL</td></tr><tr><td>강남</td><td>2025-11</td><td>120</td><td>20</td><td>20.0</td></tr><tr><td>강남</td><td>2025-12</td><td>90</td><td>-30</td><td>-25.0</td></tr><tr><td>홍대</td><td>2025-10</td><td>80</td><td>NULL</td><td>NULL</td></tr><tr><td>홍대</td><td>2025-11</td><td>80</td><td>0</td><td>0.0</td></tr><tr><td>홍대</td><td>2025-12</td><td>100</td><td>20</td><td>25.0</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>나누는 수는 앞 달</strong>이에요. 강남 12월은 (90 - 120) ÷ 120 = -25%예요. 이번 달로 나누면 다른 숫자가 나와요.</li>
+<li><code>100.0</code>에 소수점을 찍은 까닭은 정수끼리 나눌 때 소수점 아래를 버리는 DB가 있어서예요. SQLite와 PostgreSQL이 그래요.</li>
+<li><code>NULLIF(prev_amount, 0)</code>은 앞 달이 0일 때 0으로 나누는 일을 막아요. 자세한 설명은 <a href="sql-coalesce.html#s5">COALESCE와 NULLIF 글</a>에 있어요.</li>
+</ul>
+<p>여기서 부산점을 뺀 이유가 있어요. 11월 줄이 없어서 이 쿼리를 그대로 쓰면 틀린 답이 나오거든요. 실수 2에서 고쳐 볼게요.</p>
+
+<h2 id="s5">5. 실무형 2: 최근 3일 이동 평균</h2>
+<p>하루 매출은 오르내림이 심해요. 그날 하나만 보지 않고 <strong>최근 며칠의 평균</strong>을 날마다 다시 구하면 큰 흐름이 보여요. 창이 한 칸씩 옮겨 간다고 해서 <strong>이동 평균</strong>이라고 해요. 프레임의 시작을 "맨 앞"에서 "두 줄 앞"으로 바꾸면 돼요.</p>
+<pre><code class="run">SELECT sale_date, amount,
+  AVG(amount) OVER (
+    ORDER BY sale_date
+    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+  ) AS avg_3rows,
+  COUNT(*) OVER (
+    ORDER BY sale_date
+    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+  ) AS rows_used
+FROM daily_sales
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>avg_3rows</th><th>rows_used</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td><td>10000</td><td>1</td></tr><tr><td>2025-12-02</td><td>30000</td><td>20000</td><td>2</td></tr><tr><td>2025-12-03</td><td>20000</td><td>20000</td><td>3</td></tr><tr><td>2025-12-05</td><td>70000</td><td>40000</td><td>3</td></tr><tr><td>2025-12-06</td><td>60000</td><td>50000</td><td>3</td></tr><tr><td>2025-12-07</td><td>20000</td><td>50000</td><td>3</td></tr></tbody>
+</table></div>
+<p>SQLite는 평균을 <code>10000.0</code>처럼 소수로 보여 주는데, 읽기 쉽게 끝의 <code>.0</code>은 떼고 적었어요. 세 줄을 보려면 <code>3 PRECEDING</code>이 아니라 <code>2 PRECEDING</code>이에요. 지금 줄까지 세면 셋이니까요. <code>rows_used</code>를 보면 처음 두 줄은 1개와 2개로만 평균을 냈어요. 오류가 나지 않으니 "아직 3일이 안 됐다"는 사실을 놓치기 쉬워요.</p>
+<p>12월 5일을 볼게요. 평균 40000원은 2일, 3일, 5일의 평균이에요. 4일에 쉬었더니 <strong>나흘에 걸친 세 줄</strong>이 됐어요. "최근 영업일 3일"이라면 맞지만, "달력으로 최근 3일"이라면 2일은 빠져야 해요. 달력으로 자르려면 RANGE로 날짜 차이를 재요.</p>
+<pre><code class="run">SELECT sale_date, amount,
+  AVG(amount) OVER (
+    ORDER BY julianday(sale_date)
+    RANGE BETWEEN 2 PRECEDING AND CURRENT ROW
+  ) AS avg_3days
+FROM daily_sales
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>avg_3days</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td><td>10000</td></tr><tr><td>2025-12-02</td><td>30000</td><td>20000</td></tr><tr><td>2025-12-03</td><td>20000</td><td>20000</td></tr><tr><td>2025-12-05</td><td>70000</td><td>45000</td></tr><tr><td>2025-12-06</td><td>60000</td><td>65000</td></tr><tr><td>2025-12-07</td><td>20000</td><td>50000</td></tr></tbody>
+</table></div>
+<p><code>julianday()</code>는 날짜를 하루에 1씩 커지는 숫자로 바꾸는 SQLite 함수예요. 숫자로 바꿔 두면 <code>2 PRECEDING</code>이 "값이 2 작은 데까지", 즉 이틀 전까지를 뜻해요. 12월 5일은 3일과 5일의 평균인 45000원이 됐어요.</p>
+<figure>
+<svg viewBox="0 0 360 250" width="100%" role="img" aria-label="12월 5일에서 본 최근 3일의 범위 비교. ROWS는 매출이 있는 2일, 3일, 5일 세 줄을 담아 평균 40000이고, RANGE는 달력으로 3일부터 5일까지를 담아 쉬는 날인 4일을 빼고 평균 45000이다">
+<text x="180" y="22">12월 5일에서 돌아본 범위</text>
+<text x="180" y="56">ROWS: 줄 세 개 → 평균 40000</text>
+<rect class="h" x="10" y="68" width="78" height="46" rx="8"/><rect class="h" x="97" y="68" width="78" height="46" rx="8"/><rect class="d" x="184" y="68" width="78" height="46" rx="8"/><rect class="h" x="271" y="68" width="78" height="46" rx="8"/>
+<text class="on" x="49" y="96">2일</text><text class="on" x="136" y="96">3일</text><text x="223" y="96">휴무</text><text class="on" x="310" y="96">5일</text>
+<text x="180" y="154">RANGE: 달력 사흘 → 평균 45000</text>
+<rect class="b" x="10" y="166" width="78" height="46" rx="8"/><rect class="h" x="97" y="166" width="78" height="46" rx="8"/><rect class="d" x="184" y="166" width="78" height="46" rx="8"/><rect class="h" x="271" y="166" width="78" height="46" rx="8"/>
+<text x="49" y="194">2일</text><text class="on" x="136" y="194">3일</text><text x="223" y="194">휴무</text><text class="on" x="310" y="194">5일</text>
+<text x="180" y="240">노란 칸만 평균에 들어가요</text>
+</svg>
+<figcaption>그림 4. 같은 "최근 3일"이어도 무엇을 세느냐에 따라 달라요</figcaption>
+</figure>
+<p>한 가지 선택이 더 남아 있어요. RANGE도 쉬는 날을 <strong>0원으로 치지는 않아요</strong>. 줄이 없으니 두 줄로 나눈 거예요. 쉬는 날까지 넣어 3으로 나누고 싶다면(12월 5일은 30000원) <a href="sql-date-range.html#s6">날짜 다루기 글의 달력 만들기</a>로 빈 날을 0으로 채운 다음 ROWS를 쓰세요. 셋 중 무엇이 맞는지는 문법이 아니라 <strong>무엇을 알고 싶은지</strong>가 정해요.</p>
+
+<h2 id="s6">6. 실무형 3: 목표를 처음 넘은 날 찾기</h2>
+<p>"매출 누적 10만 원을 언제 넘었나요?" 먼저 날마다 누적과, 전체에서 차지하는 비율을 구해 볼게요. 1번에서 본 두 가지 합계를 한 줄에서 나누면 돼요.</p>
+<pre><code class="run">SELECT sale_date, amount,
+  SUM(amount) OVER (ORDER BY sale_date) AS running_total,
+  ROUND(100.0 * SUM(amount) OVER (ORDER BY sale_date)
+    / SUM(amount) OVER (), 1) AS running_pct
+FROM daily_sales
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>running_total</th><th>running_pct</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td><td>10000</td><td>4.8</td></tr><tr><td>2025-12-02</td><td>30000</td><td>40000</td><td>19.0</td></tr><tr><td>2025-12-03</td><td>20000</td><td>60000</td><td>28.6</td></tr><tr><td>2025-12-05</td><td>70000</td><td>130000</td><td>61.9</td></tr><tr><td>2025-12-06</td><td>60000</td><td>190000</td><td>90.5</td></tr><tr><td>2025-12-07</td><td>20000</td><td>210000</td><td>100.0</td></tr></tbody>
+</table></div>
+<p>하루에 한 줄뿐이라 동료 행이 없으니 프레임을 생략해도 안전해요. 표를 눈으로 보면 12월 5일에 13만 원이 되면서 처음 넘었어요. 이 날짜만 뽑으려면 누적을 구한 결과를 <strong>한 번 더 감싸서</strong> 걸러요. 윈도 함수는 WHERE가 끝난 뒤에 계산돼서 WHERE 안에 바로 쓸 수 없기 때문이에요.</p>
+<pre><code class="run">WITH running AS (
+  SELECT sale_date,
+    SUM(amount) OVER (ORDER BY sale_date) AS running_total
+  FROM daily_sales
+)
+SELECT MIN(sale_date) AS reached_on
+FROM running
+WHERE running_total &gt;= 100000;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>reached_on</th></tr></thead>
+<tbody><tr><td>2025-12-05</td></tr></tbody>
+</table></div>
+<p>① 누적을 구하고 → ② 10만 원 이상인 날만 남기고 → ③ 그중 가장 이른 날을 골라요. 한 번도 넘지 못했다면 결과는 NULL이에요.</p>
+
+<h2 id="s7">7. DB마다 다른 점</h2>
+<p>1번부터 4번까지의 문법은 다섯 DB에서 거의 같아요. 달라지는 곳은 <strong>날짜로 범위를 재는 방법</strong>과 편의 문법이에요. MySQL, Oracle, SQL Server 줄은 <strong>공식 문서로만 확인하고 실행해 보지는 않은 내용</strong>이에요.</p>
+<div class="table-wrap"><table class="left">
+<thead><tr><th>DB</th><th>RANGE로 "이틀 전까지"</th><th>LAG에서 NULL 건너뛰기<br>(IGNORE NULLS)</th><th>WINDOW 절</th></tr></thead>
+<tbody>
+<tr><td>SQLite<br>(윈도 함수 3.25부터)</td><td>숫자로 바꿔서 가능 (3.28부터)</td><td>안 됨 (문법 오류)</td><td>있음</td></tr>
+<tr><td>MySQL<br>(8.0부터)</td><td><code>INTERVAL 2 DAY PRECEDING</code></td><td>안 됨 (오류)</td><td>있음</td></tr>
+<tr><td>PostgreSQL</td><td><code>'2 days' PRECEDING</code></td><td>19 문서에 있음 (16에서는 문법 오류)</td><td>있음</td></tr>
+<tr><td>Oracle</td><td><code>2 PRECEDING</code> (DATE 열)</td><td>됨</td><td>21c부터</td></tr>
+<tr><td>SQL Server<br>(LAG는 2012부터)</td><td><strong>안 됨</strong> (숫자를 적을 수 없음)</td><td>2022부터</td><td>2022부터 (호환성 수준 160 이상)</td></tr>
+</tbody>
+</table></div>
+<p>5번의 달력 기준 평균을 다른 DB에 맞춰 적으면 이런 모양이에요. PostgreSQL은 실행해서 같은 결과를 확인했고, MySQL과 Oracle은 <strong>실행해 보지 않은 문법</strong>이에요. 모두 <code>sale_date</code>가 DATE형 열일 때예요.</p>
+<pre><code class="pg">-- PostgreSQL
+AVG(amount) OVER (
+  ORDER BY sale_date
+  RANGE BETWEEN '2 days' PRECEDING AND CURRENT ROW
+)</code></pre>
+<pre><code class="other-db">-- MySQL
+AVG(amount) OVER (
+  ORDER BY sale_date
+  RANGE BETWEEN INTERVAL 2 DAY PRECEDING AND CURRENT ROW
+)
+
+-- Oracle
+AVG(amount) OVER (
+  ORDER BY sale_date
+  RANGE BETWEEN 2 PRECEDING AND CURRENT ROW
+)</code></pre>
+<p>SQL Server의 RANGE는 <code>UNBOUNDED</code>와 <code>CURRENT ROW</code>만 받아요. 그래서 빈 날을 0으로 채운 달력을 만들고 ROWS를 쓰는 쪽이 현실적이에요. SQL Server에서 하나 더 조심할 것은 <code>AVG</code>예요. 문서를 보면 정수(int) 열의 평균은 <strong>정수로</strong> 나와요. 소수점까지 필요하면 <code>AVG(amount * 1.0)</code>처럼 소수로 바꿔서 넣으세요(역시 실행해 보지 않은 문법이에요).</p>
+
+<h2 id="s8">8. 자주 하는 실수</h2>
+<h3>실수 1. 기간을 먼저 잘라서 잔액이 0부터 시작하기</h3>
+<p>12월 5일 이후의 통장 내역만 보려고 WHERE를 붙인 <strong>잘못된</strong> 쿼리예요.</p>
+<pre><code class="run">SELECT id, tx_date, memo, amount,
+  SUM(amount) OVER (ORDER BY tx_date, id) AS balance
+FROM wallet
+WHERE tx_date &gt;= '2025-12-05'
+ORDER BY tx_date, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>tx_date</th><th>memo</th><th>amount</th><th>balance</th></tr></thead>
+<tbody><tr><td>4</td><td>2025-12-06</td><td>책</td><td>-15000</td><td>-15000</td></tr><tr><td>5</td><td>2025-12-10</td><td>중고 판매</td><td>20000</td><td>5000</td></tr></tbody>
+</table></div>
+<p>잔액이 -15000원이에요. WHERE가 먼저 앞의 세 줄을 치워 버려서, 윈도 함수는 남은 두 줄만 보고 더했어요. <strong>먼저 전부 쌓고, 나중에 거르세요.</strong></p>
+<pre><code class="run">WITH ledger AS (
+  SELECT id, tx_date, memo, amount,
+    SUM(amount) OVER (ORDER BY tx_date, id) AS balance
+  FROM wallet
+)
+SELECT id, tx_date, memo, amount, balance
+FROM ledger
+WHERE tx_date &gt;= '2025-12-05'
+ORDER BY tx_date, id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>tx_date</th><th>memo</th><th>amount</th><th>balance</th></tr></thead>
+<tbody><tr><td>4</td><td>2025-12-06</td><td>책</td><td>-15000</td><td>19000</td></tr><tr><td>5</td><td>2025-12-10</td><td>중고 판매</td><td>20000</td><td>39000</td></tr></tbody>
+</table></div>
+<p>LAG도 마찬가지예요. 12월만 보려고 안쪽에서 12월로 걸러 버리면 가져올 11월 줄이 없어서 모두 NULL이 돼요.</p>
+<h3>실수 2. "앞 줄"을 "앞 달"로 믿기</h3>
+<p>LAG는 달력을 모르고, 그저 한 줄 앞을 가져와요. 부산점에서 앞 줄이 몇 월인지 함께 뽑아 보면 문제가 드러나요.</p>
+<pre><code class="run">SELECT ym, amount,
+  LAG(ym) OVER (ORDER BY ym) AS prev_ym,
+  amount - LAG(amount) OVER (ORDER BY ym) AS diff
+FROM monthly_sales
+WHERE branch = '부산'
+ORDER BY ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>ym</th><th>amount</th><th>prev_ym</th><th>diff</th></tr></thead>
+<tbody><tr><td>2025-10</td><td>50</td><td>NULL</td><td>NULL</td></tr><tr><td>2025-12</td><td>70</td><td>2025-10</td><td>20</td></tr></tbody>
+</table></div>
+<p>12월의 20만 원 증가는 11월이 아니라 <strong>10월과 견준</strong> 숫자예요. 앞 줄이 정말 앞 달인지 확인하고, 아닐 때는 비워 두도록 고칠게요.</p>
+<pre><code class="run">WITH compared AS (
+  SELECT branch, ym, amount,
+    LAG(ym) OVER (PARTITION BY branch ORDER BY ym) AS prev_ym,
+    LAG(amount) OVER (PARTITION BY branch ORDER BY ym) AS prev_amount
+  FROM monthly_sales
+)
+SELECT branch, ym, amount,
+  CASE WHEN prev_ym = strftime('%Y-%m', ym || '-01', '-1 month')
+    THEN amount - prev_amount END AS diff
+FROM compared
+WHERE ym = '2025-12'
+ORDER BY branch;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>ym</th><th>amount</th><th>diff</th></tr></thead>
+<tbody><tr><td>강남</td><td>2025-12</td><td>90</td><td>-30</td></tr><tr><td>부산</td><td>2025-12</td><td>70</td><td>NULL</td></tr><tr><td>홍대</td><td>2025-12</td><td>100</td><td>20</td></tr></tbody>
+</table></div>
+<p><code>strftime</code> 부분은 <code>'2025-12'</code>에 <code>'-01'</code>을 붙여 날짜로 만들고, 한 달을 뺀 뒤 다시 연도와 월만 남겨요(SQLite 전용이에요). 부산은 11월이 없으니 <a href="sql-case.html">CASE</a>가 NULL을 돌려줘요. 쉬었던 달을 매출 0으로 보기로 했다면, 빠진 달을 0으로 채운 뒤에 LAG를 쓰면 돼요.</p>
+<h3>실수 3. LAST_VALUE로 마지막 값을 못 가져오기</h3>
+<p><code>LAST_VALUE</code>는 이름만 보면 마지막 줄의 값을 줄 것 같아요. 지점의 가장 최근 매출을 모든 줄에 붙여 볼게요.</p>
+<pre><code class="run">SELECT ym, amount,
+  LAST_VALUE(amount) OVER (ORDER BY ym) AS wrong_last,
+  LAST_VALUE(amount) OVER (
+    ORDER BY ym
+    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+  ) AS right_last
+FROM monthly_sales
+WHERE branch = '강남'
+ORDER BY ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>ym</th><th>amount</th><th>wrong_last</th><th>right_last</th></tr></thead>
+<tbody><tr><td>2025-10</td><td>100</td><td>100</td><td>90</td></tr><tr><td>2025-11</td><td>120</td><td>120</td><td>90</td></tr><tr><td>2025-12</td><td>90</td><td>90</td><td>90</td></tr></tbody>
+</table></div>
+<p><code>wrong_last</code>는 자기 줄의 값을 그대로 돌려줬어요. 기본 프레임이 "지금 줄까지"라서 그 안의 마지막은 늘 지금 줄이거든요. <code>UNBOUNDED FOLLOWING</code>("뒤쪽으로 끝까지")으로 프레임을 끝까지 넓히면 12월의 90이 나와요. LAG와 순위 함수는 프레임의 영향을 받지 않으니 이런 걱정이 없어요.</p>
+
+<h2 id="s9">9. 실무 팁</h2>
+<ul>
+<li><strong>검산은 마지막 줄로 하세요.</strong> 누적 합계의 마지막 값은 <code>SELECT SUM(amount)</code>와 같아야 해요. 다르면 WHERE나 PARTITION BY부터 살펴보세요.</li>
+<li><strong>같은 창을 여러 번 쓰면 이름을 붙이세요.</strong> <code>WINDOW</code> 절에 한 번만 적으면 고칠 때 한 곳을 빠뜨리는 일이 없어요. 쓸 수 있는 버전은 7번 표에서 확인하세요.</li>
+</ul>
+<pre><code class="run">SELECT sale_date, amount,
+  MIN(amount) OVER w AS low_3rows,
+  MAX(amount) OVER w AS high_3rows
+FROM daily_sales
+WINDOW w AS (
+  ORDER BY sale_date
+  ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+)
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>low_3rows</th><th>high_3rows</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td><td>10000</td><td>10000</td></tr><tr><td>2025-12-02</td><td>30000</td><td>10000</td><td>30000</td></tr><tr><td>2025-12-03</td><td>20000</td><td>10000</td><td>30000</td></tr><tr><td>2025-12-05</td><td>70000</td><td>20000</td><td>70000</td></tr><tr><td>2025-12-06</td><td>60000</td><td>20000</td><td>70000</td></tr><tr><td>2025-12-07</td><td>20000</td><td>20000</td><td>70000</td></tr></tbody>
+</table></div>
+<ul>
+<li><strong>하루에 여러 건이면 먼저 하루 한 줄로 묶으세요.</strong> 이동 평균은 한 줄이 하루라고 믿고 세요. 주문표에 바로 쓰면 "최근 3일"이 아니라 "최근 주문 3건"의 평균이 돼요. <a href="sql-group-by.html">GROUP BY</a>로 하루 합계를 만든 다음 윈도 함수를 쓰세요.</li>
+<li><strong>자료가 모자란 앞부분은 표시하세요.</strong> 5번의 <code>rows_used</code>가 3보다 작은 줄은 비우거나 흐리게 보여 주면, 이틀 치 평균을 사흘 치로 오해하지 않아요.</li>
+<li><strong>느리면 정렬을 줄여 보세요.</strong> 윈도 함수는 줄을 순서대로 세워야 해서 정렬에 시간이 들어요. SQLite에서 <code>SUM(amount) OVER (ORDER BY tx_date, id)</code>의 실행 계획을 보니 <code>USE TEMP B-TREE FOR ORDER BY</code>(임시 정렬)가 있었고, <code>(tx_date, id)</code> 순서로 인덱스(값을 순서대로 정리해 둔 색인)를 만들자 이 줄이 사라졌어요. PARTITION BY가 있으면 그 열을 인덱스 맨 앞에 두세요.</li>
+<li><strong>윈도 함수가 없는 옛 버전이라면</strong> <a href="sql-subquery.html">상관 서브쿼리</a>로 누적을 구할 수 있어요. 결과는 같지만 줄마다 처음부터 다시 더하기 때문에, 줄이 많아지면 빠르게 느려져요.</li>
+</ul>
+<pre><code class="run">SELECT w.id, w.amount,
+  (SELECT SUM(p.amount)
+   FROM wallet p
+   WHERE p.id &lt;= w.id) AS balance
+FROM wallet w
+ORDER BY w.id;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>id</th><th>amount</th><th>balance</th></tr></thead>
+<tbody><tr><td>1</td><td>50000</td><td>50000</td></tr><tr><td>2</td><td>-6000</td><td>44000</td></tr><tr><td>3</td><td>-10000</td><td>34000</td></tr><tr><td>4</td><td>-15000</td><td>19000</td></tr><tr><td>5</td><td>20000</td><td>39000</td></tr></tbody>
+</table></div>
+
+<h2 id="s10">10. 연습 문제</h2>
+<p><strong>1.</strong> 강남점과 홍대점의 월 매출을 <strong>지점별로 따로</strong> 쌓아 누적 매출을 구하세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT branch, ym, amount,
+  SUM(amount) OVER (PARTITION BY branch ORDER BY ym) AS running_total
+FROM monthly_sales
+WHERE branch IN ('강남', '홍대')
+ORDER BY branch, ym;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>branch</th><th>ym</th><th>amount</th><th>running_total</th></tr></thead>
+<tbody><tr><td>강남</td><td>2025-10</td><td>100</td><td>100</td></tr><tr><td>강남</td><td>2025-11</td><td>120</td><td>220</td></tr><tr><td>강남</td><td>2025-12</td><td>90</td><td>310</td></tr><tr><td>홍대</td><td>2025-10</td><td>80</td><td>80</td></tr><tr><td>홍대</td><td>2025-11</td><td>80</td><td>160</td></tr><tr><td>홍대</td><td>2025-12</td><td>100</td><td>260</td></tr></tbody>
+</table></div>
+<p>PARTITION BY로 칸막이를 쳤더니 홍대점의 첫 줄에서 누적이 80부터 새로 시작해요. 이 칸막이가 없으면 두 지점의 같은 달이 동료 행이 돼서 함께 더해져요.</p></details>
+<p><strong>2.</strong> 바로 앞 영업일보다 매출이 <strong>줄어든 날</strong>만 날짜, 매출, 증감액을 조회하세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">WITH compared AS (
+  SELECT sale_date, amount,
+    amount - LAG(amount) OVER (ORDER BY sale_date) AS diff
+  FROM daily_sales
+)
+SELECT sale_date, amount, diff
+FROM compared
+WHERE diff &lt; 0
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>diff</th></tr></thead>
+<tbody><tr><td>2025-12-03</td><td>20000</td><td>-10000</td></tr><tr><td>2025-12-06</td><td>60000</td><td>-10000</td></tr><tr><td>2025-12-07</td><td>20000</td><td>-40000</td></tr></tbody>
+</table></div>
+<p>증감액을 먼저 구하고 바깥에서 걸러요. 첫날은 diff가 NULL이라 <code>&lt; 0</code>을 통과하지 못하고 자연스럽게 빠져요. "앞 영업일"과 비교하는 문제라서 4일이 비어 있어도 괜찮아요.</p></details>
+<p><strong>3.</strong> 날마다 <strong>그날까지의 최고 매출</strong>을 보여 주세요. SUM 자리에 무엇을 넣으면 될까요?</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">SELECT sale_date, amount,
+  MAX(amount) OVER (ORDER BY sale_date) AS best_so_far
+FROM daily_sales
+ORDER BY sale_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>sale_date</th><th>amount</th><th>best_so_far</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>10000</td><td>10000</td></tr><tr><td>2025-12-02</td><td>30000</td><td>30000</td></tr><tr><td>2025-12-03</td><td>20000</td><td>30000</td></tr><tr><td>2025-12-05</td><td>70000</td><td>70000</td></tr><tr><td>2025-12-06</td><td>60000</td><td>70000</td></tr><tr><td>2025-12-07</td><td>20000</td><td>70000</td></tr></tbody>
+</table></div>
+<p>첫 줄부터 지금 줄까지라는 프레임은 그대로이고, 더하는 대신 가장 큰 값을 골라요. 5일에 세운 70000원 기록이 7일까지 이어져요. 매출과 <code>best_so_far</code>가 같은 날은 최고 기록을 새로 세웠거나 같은 금액으로 따라잡은 날이에요.</p></details>
+<p><strong>4.</strong> 통장 표에서 <strong>날짜마다 한 줄</strong>로, 그날의 입출금 합계와 하루를 마친 뒤의 잔액을 구하세요.</p>
+<details><summary>정답 보기</summary>
+<pre><code class="run">WITH daily AS (
+  SELECT tx_date, SUM(amount) AS day_total
+  FROM wallet
+  GROUP BY tx_date
+)
+SELECT tx_date, day_total,
+  SUM(day_total) OVER (ORDER BY tx_date) AS balance
+FROM daily
+ORDER BY tx_date;</code></pre>
+<div class="table-wrap"><table class="result">
+<thead><tr><th>tx_date</th><th>day_total</th><th>balance</th></tr></thead>
+<tbody><tr><td>2025-12-01</td><td>50000</td><td>50000</td></tr><tr><td>2025-12-03</td><td>-16000</td><td>34000</td></tr><tr><td>2025-12-06</td><td>-15000</td><td>19000</td></tr><tr><td>2025-12-10</td><td>20000</td><td>39000</td></tr></tbody>
+</table></div>
+<p>먼저 GROUP BY로 12월 3일의 두 건을 한 줄로 묶고, 그 결과를 쌓았어요. 2번의 <code>by_default</code>와 같은 잔액이 날짜마다 한 번씩만 나와요.</p></details>
+
+<h2 id="s11">11. 핵심 요약</h2>
+<ul>
+<li><code>SUM(열) OVER (ORDER BY 기준)</code>은 첫 줄부터 지금 줄까지 쌓은 누적 합계예요.</li>
+<li>프레임을 생략하면 RANGE라서 <strong>기준이 같은 줄을 한꺼번에</strong> 더해요. 한 건씩 쌓으려면 <code>ROWS</code>와 겹치지 않는 순서를 쓰세요.</li>
+<li><code>LAG(열)</code>은 바로 앞 줄의 값이에요. 앞 <strong>줄</strong>이지 앞 <strong>달</strong>이 아니니, 빠진 달이 있는지 확인하세요.</li>
+<li>최근 세 줄은 <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code>예요. 달력 기준이라면 RANGE나 빈 날을 채운 달력이 필요해요.</li>
+<li>WHERE가 윈도 함수보다 먼저예요. <strong>전부 쌓은 다음 바깥에서 거르세요.</strong></li>
+</ul>
+<p>순위 매기기가 궁금하면 <a href="sql-window-rank.html">윈도 함수로 순위 매기기</a>, 빈 날짜 채우기가 궁금하면 <a href="sql-date-range.html">날짜 다루기</a>를 이어서 읽어 보세요.</p>
+<h2>참고한 공식 문서</h2>
+<ul>
+<li><a href="https://sqlite.org/windowfunctions.html">SQLite: Window Functions</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-functions-frames.html">MySQL 8.4: Window Function Frame Specification</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-function-descriptions.html">MySQL 8.4: Window Function Descriptions (LAG, LAST_VALUE)</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-functions-usage.html">MySQL 8.4: Window Function Concepts and Syntax</a></li>
+<li><a href="https://dev.mysql.com/doc/refman/8.4/en/window-function-restrictions.html">MySQL 8.4: Window Function Restrictions</a></li>
+<li><a href="https://www.postgresql.org/docs/current/tutorial-window.html">PostgreSQL: Window Functions (Tutorial)</a></li>
+<li><a href="https://www.postgresql.org/docs/current/functions-window.html">PostgreSQL: Window Functions</a></li>
+<li><a href="https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS">PostgreSQL: Window Function Calls</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/Analytic-Functions.html">Oracle 21c: Analytic Functions</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/LAG.html">Oracle 26ai: LAG</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/LAST_VALUE.html">Oracle 19c: LAST_VALUE</a></li>
+<li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/21/nfcon/big-data-and-data-warehousing-solutions.html">Oracle 21c: Enhanced Analytic Functions (window_clause)</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-over-clause-transact-sql?view=sql-server-ver16">SQL Server: OVER Clause</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/lag-transact-sql?view=sql-server-ver17">SQL Server: LAG</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-window-transact-sql?view=sql-server-ver16">SQL Server: WINDOW</a></li>
+<li><a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/avg-transact-sql?view=sql-server-ver17">SQL Server: AVG</a></li>
+</ul>
+</main></body></html>
