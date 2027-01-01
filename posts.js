@@ -1,5 +1,6 @@
 // 새 글은 목록 맨 위에 한 덩어리를 추가하세요. cat: sql, it, life, history, science
 window.POSTS = [
+  {cat:"sql", date:"2027-01-02", url:"sql-create-table.html", title:"SQL 열세 번째 걸음: CREATE TABLE과 제약 조건, 잘못된 데이터를 문 앞에서 막기", desc:"기본 키, NOT NULL, UNIQUE, CHECK, 외래 키로 나쁜 값을 막는 법과 NULL이 빠져나가는 함정까지 그림으로 정리했어요."},
   {cat:"sql", date:"2027-01-01", url:"sql-running-total.html", title:"SQL 열두 번째 걸음: 누적 합계와 전월 대비 증감, 윈도 함수로 흐름 읽기", desc:"통장 잔액 같은 누적 합계, LAG로 지난달과 비교하기, 최근 3일 이동 평균과 빠진 날짜 함정까지 그림으로 정리했어요."},
   {cat:"sql", date:"2026-12-31", url:"sql-date-range.html", title:"SQL 열한 번째 걸음: 날짜 다루기, 기간 조회와 월별 집계", desc:"마지막 날을 빠뜨리는 BETWEEN 함정, 지난달 매출, 주문 없는 날을 0으로 채우는 법까지 그림으로 정리했어요."},
   {cat:"sql", date:"2026-12-30", url:"sql-coalesce.html", title:"SQL 열 번째 걸음: COALESCE와 NULLIF로 빈 값 다루기", desc:"빈 칸 채우기, 0으로 나누기 막기, 합계와 평균이 조용히 틀어지는 실수까지 그림으로 정리했어요."},
